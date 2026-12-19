@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Regenerates every page in ../docs from the content below. Run: python3 build.py
+Edit site.css / site.js here, then run this to copy them into docs/assets."""
+import json, os, shutil
+
+BASE = "https://lakshyachauhantutoring.com"
+EMAIL = "lakshya@lakshyachauhantutoring.com"
+CAL = "https://calendly.com/lakshya-lakshyachauhantutoring/30min"
+OUT = os.path.join(os.path.dirname(__file__), "..", "docs")
+TODAY = "2026-12-19"
+
+ENVELOPE = ('<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M37.5,12.6l-17.5,11.9L2.5,12.6c-.2-.1-.3-.2-.5-.2v-2.7c0-.8.6-1.4,1.4-1.4h33.1c.8,0,1.4.6,1.4,1.4v2.7c-.2,0-.4,0-.5.2ZM19.5,26.3c.2.1.3.2.5.2s.4,0,.5-.2l17.5-11.9v16.9c0,.8-.6,1.4-1.4,1.4H3.4c-.8,0-1.4-.6-1.4-1.4V14.4l17.5,11.9Z"/></svg>')
+
+PAGES_NAV = [("sat", "sat-prep/", "SAT Prep"), ("act", "act-prep/", "ACT Prep"), ("math", "math-tutoring/", "Math Tutoring")]
+
+# ---------------------------------------------------------------- shared FAQ answers
+FAQ_ONLINE = ("How do online sessions work?",
+              "Sessions are live and one-on-one over Google Meet. All your student needs is a computer with a camera and microphone.")
+FAQ_CONSULT = ("What happens in the free consultation?",
+               "It's a 30-minute call where we talk about your student's goals, current scores or grades, and schedule. There's no obligation to sign up.")
+FAQ_COST = ("How much does tutoring cost?",
+            "Plans start at $71 per hour. The rate depends on how many sessions you book each month and whether you pay monthly or upfront. Use the cost calculator above for an estimate.")
+FAQ_LENGTH = ("How long are sessions?",
+              "Each session is one hour. Most students meet one to three times a week.")
+
+
+def rel(depth):
+    return "../" * depth
+
+
+def esc(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def head(p, depth):
+    url = BASE + "/" + p["path"]
+    r = rel(depth)
+    ld = [p["schema"]]
+    if p.get("faq"):
+        ld.append({
+            "@context": "https://schema.org", "@type": "FAQPage",
+            "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": strip_tags(a)}} for q, a in p["faq"]],
+        })
+    ld_html = "\n".join('<script type="application/ld+json">' + json.dumps(x, ensure_ascii=False) + "</script>" for x in ld)
+    robots = '<meta name="robots" content="noindex">\n' if p.get("noindex") else ""
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only">
+<title>{esc(p['title'])}</title>
+<meta name="description" content="{esc(p['desc'])}">
+{robots}<link rel="canonical" href="{url}">
+<meta property="og:site_name" content="Lakshya Chauhan Tutoring">
+<meta property="og:title" content="{esc(p['title'])}">
+<meta property="og:description" content="{esc(p['desc'])}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{url}">
+<meta property="og:image" content="{BASE}/assets/card.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="800">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;0,700;0,900;1,900&amp;display=swap">
+<link rel="stylesheet" href="{r}assets/site.css">
+<script>
+/* Google Analytics + Google Ads. Only runs on the live domain, so previews and local copies send nothing. */
+window.dataLayer = window.dataLayer || [];
+function gtag() {{ dataLayer.push(arguments); }}
+(function () {{
+	if (!/(^|\\.)lakshyachauhantutoring\\.com$/.test(location.hostname)) return;
+	var s = document.createElement('script');
+	s.async = true;
+	s.src = 'https://www.googletagmanager.com/gtag/js?id=G-9JPQND9CRB';
+	document.head.appendChild(s);
+	gtag('js', new Date());
+	gtag('config', 'G-9JPQND9CRB');
+	gtag('config', 'AW-18617309839');
+}})();
+</script>
+{ld_html}
+</head>
+"""
+
+
+def strip_tags(s):
+    import re
+    return re.sub(r"<[^>]+>", "", s).replace("&amp;", "&")
+
+
+def subnav(key, depth):
+    r = rel(depth)
+    parts = []
+    home = '<a href="%s">Home</a>' % (r or "./") if key != "home" else '<span aria-current="page">Home</span>'
+    parts.append(home)
+    for k, path, label in PAGES_NAV:
+        if k == key:
+            parts.append('<span aria-current="page">%s</span>' % label)
+        else:
+            parts.append('<a href="%s%s">%s</a>' % (r, path, label))
+    return '<nav class="subnav" aria-label="Pages">' + '<span class="sep">·</span>'.join(parts) + "</nav>"
+
+
+def calc_html(p):
+    c = p["calc"]
+    attrs = ' data-mode="%s"' % c.get("mode", "test")
+    if c.get("mode") == "months":
+        attrs += ' data-default-months="%d"' % c.get("default_months", 3)
+        label = "Plan length"
+    else:
+        attrs += ' data-tests="%s" data-default="%s"' % (c.get("tests", "all"), c.get("default", "March 2027 SAT"))
+        label = "Test date"
+    return f"""<div id="lcc"{attrs}>
+<p class="lcc-h">Price Estimate</p>
+<div class="lcc-block"><label class="lcc-lbl" for="lcc-test">{label}</label><select id="lcc-test"></select></div>
+<span class="lcc-lbl">Plan</span>
+<div class="lcc-tiers" role="radiogroup" aria-label="Tutoring plan">
+<div class="lcc-opt lcc-tier" role="radio" tabindex="0" aria-checked="false" data-i="0"><p class="lcc-tn">Starter</p><p class="lcc-tc">1 class a week</p><p class="lcc-tp">$85/hr</p></div>
+<div class="lcc-opt lcc-tier on" role="radio" tabindex="0" aria-checked="true" data-i="1"><span class="lcc-badge">Most popular</span><p class="lcc-tn">Standard</p><p class="lcc-tc">2 classes a week</p><p class="lcc-tp">$80/hr</p></div>
+<div class="lcc-opt lcc-tier" role="radio" tabindex="0" aria-checked="false" data-i="2"><p class="lcc-tn">Intensive</p><p class="lcc-tc">3 classes a week</p><p class="lcc-tp">$75/hr</p></div>
+</div>
+<div class="lcc-block"><span class="lcc-lbl">How to pay</span>
+<div class="lcc-pay" role="radiogroup" aria-label="Payment plan">
+<div class="lcc-opt lcc-payopt on" role="radio" tabindex="0" aria-checked="true" data-p="monthly"><p class="lcc-pl">Pay monthly</p><p class="lcc-ps">Billed each month</p></div>
+<div class="lcc-opt lcc-payopt" role="radio" tabindex="0" aria-checked="false" data-p="up"><p class="lcc-pl">Pay upfront</p><p class="lcc-ps" id="lcc-upsub">Save $5 an hour</p></div>
+</div></div>
+<p class="lcc-sum" id="lcc-sum"></p>
+<div class="lcc-cards" id="lcc-cards"></div>
+</div>"""
+
+
+def email_btn():
+    return f'<ul class="btns"><li><a class="btn" href="mailto:{EMAIL}"><span class="label">Email Me</span>{ENVELOPE}</a></li></ul>'
+
+
+def blocks(title, items):
+    """Bold heading + paragraph blocks, spaced like the original FAQ/subjects text."""
+    out = ['<div class="t">']
+    if title:
+        out.append(f'<div class="p"><h2><strong>{title}</strong></h2></div>')
+    for h, body in items:
+        tag = "h3" if title else "h2"
+        out.append(f'<div class="p"><{tag}><strong>{h}</strong></{tag}><p>{body}</p></div>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def page_html(p):
+    depth = p["path"].count("/")
+    r = rel(depth)
+    key = p["key"]
+    cal_url = CAL + "?utm_source=website&utm_content=" + key
+    parts = [head(p, depth), f'<body data-page="{key}">', '<div class="site-wrapper"><main class="site-main"><div class="inner">']
+    parts.append(subnav(key, depth))
+    if p.get("simple"):
+        parts.append(p["body"])
+    else:
+        parts.append(f'<h1 class="t headline"><strong>{p["h1"]}</strong></h1>')
+        parts.append(f'<div class="cols price"><div><p class="t">{p["lead"]}</p></div><div><p class="t big"><em><strong>$71 per hour</strong></em></p></div></div>')
+        parts.append(f'<p class="t">{p["now"]}</p>')
+        parts.append(f'<div class="embed"><div class="calendly-inline-widget" data-url="{cal_url}" data-resize="true"></div>\n{calc_html(p)}</div>')
+        parts.append(f'<div class="cols me"><div><span class="photo"><img src="{r}assets/lakshya.jpg" width="381" height="381" alt="Lakshya Chauhan"></span></div><div>{email_btn()}</div></div>')
+        parts.append(p["body"])
+        parts.append(blocks("Frequently asked questions", p["faq"]))
+        parts.append(f'<p class="t">{p["signoff"]}</p>')
+        parts.append('<p class="t">Warmly,<br>Lakshya</p>')
+        parts.append(email_btn())
+    # footer
+    links = [f'<a href="{r}{path}">{label}</a>' for k, path, label in PAGES_NAV if k != key]
+    if key != "home":
+        links.insert(0, f'<a href="{r or "./"}">Home</a>')
+    if key != "privacy":
+        links.append(f'<a href="{r}privacy/">Privacy Policy</a>')
+    parts.append('<footer class="t foot">' + '<span class="sep">·</span>'.join(links) + "</footer>")
+    parts.append("</div></main></div>")
+    if not p.get("simple"):
+        parts.append(f"""<div id="lcnav" role="navigation" aria-label="Quick links" aria-hidden="true"><div class="lcn-in"><a class="lcn-brand" href="{r or './'}" tabindex="-1">Lakshya Chauhan Tutoring</a><button type="button" class="lcn-sec" data-go="calc" tabindex="-1"><span class="l">Estimate your cost</span><span class="s">See prices</span></button><button type="button" class="lcn-pri" data-go="book" tabindex="-1"><span class="l">Book a free consultation</span><span class="s">Book free consult</span></button></div></div>""")
+        parts.append('<script src="https://assets.calendly.com/assets/external/widget.js" async></script>')
+    parts.append(f'<script src="{r}assets/site.js" defer></script>')
+    parts.append("</body>\n</html>\n")
+    return "\n".join(parts)
+
+
+def service_schema(name, desc, url, service_type):
+    return {
+        "@context": "https://schema.org", "@type": "Service",
+        "name": name, "serviceType": service_type, "description": desc, "url": url,
+        "areaServed": {"@type": "Country", "name": "United States"},
+        "availableChannel": {"@type": "ServiceChannel", "serviceUrl": url, "name": "Live online sessions over Google Meet"},
+        "provider": {"@type": "Person", "name": "Lakshya Chauhan", "email": EMAIL, "url": BASE + "/",
+                     "affiliation": {"@type": "CollegeOrUniversity", "name": "University of Washington"}},
+        "offers": {"@type": "Offer", "priceCurrency": "USD", "price": "71",
+                   "description": "Plans from $71 per hour. Free 30-minute consultation."},
+    }
+
+
+INTRO_BASE = ("I study Computer Science at the University of Washington, and I scored in the 99th percentile on both "
+              "the SAT and the ACT.")
+ROSTER = ("Every lesson is one-on-one and built around your student: their scores, where they get stuck, and how they "
+          "learn best. I keep my roster small on purpose, so I can follow each student's progress closely and assign "
+          "practice between sessions.")
+
+# ================================================================ HOME
+home_faq = [FAQ_ONLINE, FAQ_CONSULT, FAQ_COST, FAQ_LENGTH,
+            ("When should we start?", "For the SAT or ACT, ideally two to three months before test day. For math, any time during the school year works.")]
+home = dict(
+    key="home", path="",
+    title="Online SAT Prep, ACT Prep & Math Tutoring | Lakshya Chauhan Tutoring",
+    desc="1-on-1 online SAT prep, ACT prep, and math tutoring (Pre-Algebra to Precalculus) from a 99th-percentile SAT & ACT scorer. Book a free 30-minute consultation.",
+    h1="1-on-1 SAT Prep, ACT Prep &amp; Math Tutoring (Online)",
+    lead="Book a FREE 30-minute consultation with a 99th-percentile SAT &amp; ACT scorer. Plans from",
+    now="Now preparing students for the February ACT and March SAT.",
+    calc=dict(mode="test", tests="all", default="March 2027 SAT"),
+    faq=home_faq,
+    signoff="Pick a time at the top of the page for a free 30-minute consultation, or email me with any questions. I'd love to hear from you.",
+    schema=service_schema("1-on-1 online SAT prep, ACT prep and math tutoring",
+                          "One-on-one online tutoring for the SAT, ACT, PSAT and middle and high school math (Pre-Algebra through Precalculus).",
+                          BASE + "/", "Tutoring"),
+    body=f"""<h2 class="t"><strong>Hi, I'm Lakshya.</strong></h2>
+<p class="t">{INTRO_BASE} I help students learn the material and stay calm and focused under time pressure.</p>
+<p class="t">I tutor in the following subjects:</p>
+<div class="list"><ul>
+<li><span><strong>Test prep:</strong> <a href="sat-prep/">SAT</a>, <a href="act-prep/">ACT</a>, and <a href="sat-prep/#psat">PSAT</a></span></li>
+<li><span><strong>Math:</strong> <a href="math-tutoring/">Pre-Algebra, Algebra I, Algebra II, Geometry, and Precalculus</a></span></li>
+</ul></div>
+<p class="t">{ROSTER}</p>
+{blocks(None, [
+    ("SAT Prep Tutoring", "One-on-one prep for the digital SAT, built around your student's practice-test results. We work through Math and Reading &amp; Writing, pacing, and test-day strategy, with practice assigned between sessions. PSAT prep is available too. <a href=\"sat-prep/\">More about SAT prep</a>"),
+    ("ACT Prep Tutoring", "ACT prep covering English, Math, Reading, and the optional Science section, with extra focus on timing. Sessions go after the question types that cost your student the most points. <a href=\"act-prep/\">More about ACT prep</a>"),
+    ("Math Tutoring: Pre-Algebra to Precalculus", "Help with middle and high school math, including Pre-Algebra, Algebra I, Algebra II, Geometry, and Precalculus. We focus on understanding the ideas behind homework and tests, not just getting answers. <a href=\"math-tutoring/\">More about math tutoring</a>"),
+])}""",
+)
+
+# ================================================================ SAT
+sat_faq = [
+    ("When should my student start SAT prep?", "Ideally two to three months before test day. That leaves time to take a practice test, work on the weak spots, and take another practice test before the real one."),
+    ("How many sessions will we need?", "It depends on the starting score, the goal, and how much time is left before the test. Most students meet one to three times a week. We'll set a plan together in the free consultation."),
+    ("Can you guarantee a score?", "No honest tutor can promise a specific score. What I can promise is a plan built around your student's own practice-test results, focused practice between sessions, and an honest read on progress along the way."),
+    ("Do you also prep for the ACT?", "Yes. If your student hasn't picked a test yet, we can talk through the SAT and ACT in the consultation. <a href=\"../act-prep/\">More about ACT prep</a>"),
+    FAQ_ONLINE, FAQ_COST,
+]
+sat = dict(
+    key="sat", path="sat-prep/",
+    title="Online SAT Prep & SAT Tutoring, 1-on-1 | Lakshya Chauhan Tutoring",
+    desc="Private, 1-on-1 online SAT tutoring for the digital SAT and PSAT from a 99th-percentile SAT scorer. Plans from $71 per hour. Book a free 30-minute consultation.",
+    h1="1-on-1 SAT Prep &amp; SAT Tutoring (Online)",
+    lead="Book a FREE 30-minute SAT consultation with a 99th-percentile SAT scorer. Plans from",
+    now="Now preparing students for the March SAT.",
+    calc=dict(mode="test", tests="sat", default="March 2027 SAT"),
+    faq=sat_faq,
+    signoff="Pick a time at the top of the page for a free 30-minute SAT consultation, or email me with any questions. I'd love to hear from you.",
+    schema=service_schema("1-on-1 online SAT prep and SAT tutoring",
+                          "Private, one-on-one online tutoring for the digital SAT and PSAT, built around each student's practice-test results.",
+                          BASE + "/sat-prep/", "SAT tutoring"),
+    body=f"""<h2 class="t"><strong>Hi, I'm Lakshya.</strong></h2>
+<p class="t">{INTRO_BASE} I tutor the digital SAT one-on-one, and I help students learn the material and stay calm and focused under time pressure.</p>
+<p class="t">SAT prep covers both sections of the test:</p>
+<div class="list"><ul>
+<li><span><strong>Math:</strong> algebra, advanced math, problem-solving and data analysis, and geometry and trigonometry</span></li>
+<li><span><strong>Reading &amp; Writing:</strong> reading short passages for meaning and structure, grammar and punctuation, and revising writing</span></li>
+<li><span><strong>Strategy:</strong> pacing, when to skip and come back, using the built-in Desmos calculator, and a plan for test day</span></li>
+</ul></div>
+<p class="t">{ROSTER}</p>
+{blocks(None, [
+    ("Start with a practice test", "We begin with an official full-length practice test in Bluebook, the College Board's testing app, so we know exactly where your student's points are being lost."),
+    ("A plan built around the results", "Sessions go after the question types that cost the most points, in both Math and Reading &amp; Writing, instead of re-teaching what your student already knows."),
+    ("Practice between sessions", "I assign targeted practice between sessions and we review it together, so progress carries over from week to week."),
+    ("Pacing for the adaptive test", "Each section of the digital SAT has two modules, and the second one adapts to how the first went. We practice pacing across both modules so your student isn't rushing at the end."),
+    ("<span id=\"psat\">PSAT prep</span>", "Younger students can prep for the PSAT/NMSQT or PSAT 10 the same way. It uses the same format as the SAT, so the work carries straight over."),
+    ("About the digital SAT", "The SAT is taken on a laptop or tablet in the Bluebook app. It has two sections, Reading &amp; Writing and Math, takes about 2 hours and 14 minutes, and is scored from 400 to 1600."),
+])}""",
+)
+
+# ================================================================ ACT
+act_faq = [
+    ("Should my student take the ACT or the SAT?", "Many colleges accept either. A practice test of each usually makes the better fit clear, and we can talk it through in the free consultation. <a href=\"../sat-prep/\">More about SAT prep</a>"),
+    ("Should my student take the Science section?", "It depends on the colleges on your student's list. Science is optional now and doesn't count toward the composite, so we'll decide together early on."),
+    ("When should my student start ACT prep?", "Ideally two to three months before test day. That leaves time for a practice test, focused work on weak spots, and another practice test before the real one."),
+    ("Can you guarantee a score?", "No honest tutor can promise a specific score. What I can promise is a plan built around your student's own practice-test results, focused practice between sessions, and an honest read on progress along the way."),
+    FAQ_ONLINE, FAQ_COST,
+]
+act = dict(
+    key="act", path="act-prep/",
+    title="Online ACT Prep & ACT Tutoring, 1-on-1 | Lakshya Chauhan Tutoring",
+    desc="Private, 1-on-1 online ACT tutoring for English, Math, Reading and Science from a 99th-percentile ACT scorer. Plans from $71 per hour. Book a free 30-minute consultation.",
+    h1="1-on-1 ACT Prep &amp; ACT Tutoring (Online)",
+    lead="Book a FREE 30-minute ACT consultation with a 99th-percentile ACT scorer. Plans from",
+    now="Now preparing students for the February ACT.",
+    calc=dict(mode="test", tests="act", default="February 2027 ACT"),
+    faq=act_faq,
+    signoff="Pick a time at the top of the page for a free 30-minute ACT consultation, or email me with any questions. I'd love to hear from you.",
+    schema=service_schema("1-on-1 online ACT prep and ACT tutoring",
+                          "Private, one-on-one online tutoring for the ACT: English, Math, Reading, and the optional Science section.",
+                          BASE + "/act-prep/", "ACT tutoring"),
+    body=f"""<h2 class="t"><strong>Hi, I'm Lakshya.</strong></h2>
+<p class="t">{INTRO_BASE} I tutor the ACT one-on-one, and I help students learn the material and stay calm and focused under time pressure.</p>
+<p class="t">ACT prep covers every section of the test:</p>
+<div class="list"><ul>
+<li><span><strong>English:</strong> grammar, punctuation, and how to improve a passage</span></li>
+<li><span><strong>Math:</strong> pre-algebra through trigonometry, at the ACT's pace</span></li>
+<li><span><strong>Reading:</strong> finding answers in the passage quickly and accurately</span></li>
+<li><span><strong>Science (optional):</strong> reading charts, graphs, and experiments</span></li>
+</ul></div>
+<p class="t">{ROSTER}</p>
+{blocks(None, [
+    ("Start with a practice test", "We begin with a full-length practice test so we know exactly which sections and question types are costing your student points."),
+    ("Timing comes first", "The ACT gives more time per question than it used to, but timing is still where most students lose points. We practice pacing section by section until it feels steady."),
+    ("Go after the costly question types", "Sessions focus on the question types that cost your student the most points, instead of re-teaching what they already know."),
+    ("Practice between sessions", "I assign targeted practice between sessions and we review it together, so progress carries over from week to week."),
+    ("About the ACT", "The ACT has three required sections, English, Math, and Reading, plus optional Science and Writing. The composite score, from 1 to 36, is the average of English, Math, and Reading."),
+])}""",
+)
+
+# ================================================================ MATH
+math_faq = [
+    ("What grades do you work with?", "Middle and high school, from Pre-Algebra through Precalculus."),
+    ("Do you help with homework?", "Yes. We often work from your student's own homework and upcoming tests, but the goal is for them to understand the steps well enough to do the next problem on their own."),
+    ("Do you tutor Calculus?", "Right now I tutor through Precalculus."),
+    ("When should we start?", "Any time during the school year works. Starting a few weeks before a big test or the end of a grading period gives the most room to help."),
+    FAQ_ONLINE, FAQ_COST,
+]
+math_ = dict(
+    key="math", path="math-tutoring/",
+    title="Online Math Tutor: Pre-Algebra to Precalculus, 1-on-1 | Lakshya Chauhan Tutoring",
+    desc="1-on-1 online math tutoring for grades 6 to 12: Pre-Algebra, Algebra I, Geometry, Algebra II, and Precalculus. Plans from $71 per hour. Book a free 30-minute consultation.",
+    h1="1-on-1 Math Tutoring: Pre-Algebra to Precalculus (Online)",
+    lead="Book a FREE 30-minute math consultation with a UW Computer Science student and 99th-percentile SAT &amp; ACT scorer. Plans from",
+    now="Help for middle and high school math, grades 6 to 12.",
+    calc=dict(mode="months", default_months=3),
+    faq=math_faq,
+    signoff="Pick a time at the top of the page for a free 30-minute consultation, or email me with any questions. I'd love to hear from you.",
+    schema=service_schema("1-on-1 online math tutoring, Pre-Algebra to Precalculus",
+                          "One-on-one online math tutoring for middle and high school students: Pre-Algebra, Algebra I, Geometry, Algebra II, and Precalculus.",
+                          BASE + "/math-tutoring/", "Math tutoring"),
+    body=f"""<h2 class="t"><strong>Hi, I'm Lakshya.</strong></h2>
+<p class="t">{INTRO_BASE} I help middle and high school students understand their math class, so homework and tests stop feeling like guesswork.</p>
+<p class="t">I tutor these courses:</p>
+<div class="list"><ul>
+<li><span><strong>Pre-Algebra:</strong> fractions, ratios, negative numbers, and first equations</span></li>
+<li><span><strong>Algebra I:</strong> linear equations, graphing, systems, and quadratics</span></li>
+<li><span><strong>Geometry:</strong> proofs, triangles, circles, area, and volume</span></li>
+<li><span><strong>Algebra II:</strong> functions, polynomials, exponents and logarithms</span></li>
+<li><span><strong>Precalculus:</strong> trigonometry, function behavior, and the groundwork for Calculus</span></li>
+</ul></div>
+<p class="t">{ROSTER}</p>
+{blocks(None, [
+    ("Work from what's happening in class", "Sessions follow your student's own class: homework, upcoming quizzes and tests, and the topics that didn't click the first time."),
+    ("Understanding, not just answers", "We focus on the ideas behind each problem, so your student can handle the next one on their own instead of memorizing steps."),
+    ("Fill the gaps underneath", "When a struggle comes from an earlier topic, we go back and fix that first. A shaky foundation is often the real reason a new unit feels hard."),
+    ("Practice between sessions", "I assign short practice between sessions and we review it together, so progress carries over from week to week."),
+])}""",
+)
+
+# ================================================================ PRIVACY
+privacy = dict(
+    key="privacy", path="privacy/", simple=True,
+    title="Privacy Policy | Lakshya Chauhan Tutoring",
+    desc="How Lakshya Chauhan Tutoring collects and uses information when you visit the site or book a session.",
+    schema={"@context": "https://schema.org", "@type": "WebPage", "name": "Privacy Policy", "url": BASE + "/privacy/"},
+    body=f"""<h1 class="t"><strong>Privacy Policy</strong></h1>
+<p class="t">Last updated: December 19, 2026</p>
+<div class="t">
+<div class="p"><p>This website is run by Lakshya Chauhan (Lakshya Chauhan Tutoring). This policy explains what information is collected when you visit the site or book a session, and how it is used.</p></div>
+<div class="p"><h2><strong>Information you give me</strong></h2><p>When you book a consultation through Calendly or email me, I receive the details you provide, such as your name, email address, phone number, and notes about your student's goals. Payments are processed by Stripe. I don't see or store your full card details.</p></div>
+<div class="p"><h2><strong>Information collected automatically</strong></h2><p>This site uses Google Analytics and Google Ads. They use cookies to measure visits and ad performance, such as which pages are viewed and whether a consultation was booked. To measure ads, contact details from bookings may be shared with Google in a hashed (scrambled) form. You can opt out of Google Analytics with the <a href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</a> and manage ad personalization in <a href="https://adssettings.google.com">Google's ad settings</a>.</p></div>
+<div class="p"><h2><strong>How information is used</strong></h2><p>To schedule and run sessions, communicate with you about tutoring, send invoices, and improve this site and its ads. I don't sell your personal information.</p></div>
+<div class="p"><h2><strong>Sharing</strong></h2><p>Information is shared only with the services that run this business: my website host, Calendly (scheduling), Google (analytics, ads, email, and Google Meet), and Stripe (payments), or when required by law.</p></div>
+<div class="p"><h2><strong>Students under 13</strong></h2><p>This site is meant for parents, guardians, and students 13 and older. Bookings for younger students should be made by a parent or guardian.</p></div>
+<div class="p"><h2><strong>Your choices</strong></h2><p>You can ask me to see, correct, or delete your information at any time by emailing me.</p></div>
+<div class="p"><h2><strong>Contact</strong></h2><p><a href="mailto:{EMAIL}">{EMAIL}</a></p></div>
+</div>""",
+)
+
+PAGES = [home, sat, act, math_, privacy]
+
+
+def build():
+    os.makedirs(os.path.join(OUT, "assets"), exist_ok=True)  # keeps lakshya.jpg and card.jpg in docs/assets
+    here = os.path.dirname(__file__)
+    shutil.copy(os.path.join(here, "site.css"), os.path.join(OUT, "assets", "site.css"))
+    shutil.copy(os.path.join(here, "site.js"), os.path.join(OUT, "assets", "site.js"))
+    for p in PAGES:
+        d = os.path.join(OUT, p["path"])
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "index.html"), "w") as f:
+            f.write(page_html(p))
+    # 404 page (root-relative links, since it can be shown at any URL)
+    nf = dict(key="404", path="", simple=True, noindex=True,
+              title="Page not found | Lakshya Chauhan Tutoring", desc="This page doesn't exist.",
+              schema={"@context": "https://schema.org", "@type": "WebPage", "name": "Page not found"},
+              body='<h1 class="t"><strong>Page not found</strong></h1><p class="t">That page doesn\'t exist. Try one of these instead:</p>')
+    html = page_html(nf)
+    for k, path, label in [("x", "", "Home")] + PAGES_NAV:
+        html = html.replace(f'href="{path}"', f'href="/{path}"') if path else html
+    html = html.replace('href="./"', 'href="/"').replace('href="assets/', 'href="/assets/').replace('src="assets/', 'src="/assets/').replace('href="privacy/"', 'href="/privacy/"')
+    with open(os.path.join(OUT, "404.html"), "w") as f:
+        f.write(html)
+    with open(os.path.join(OUT, "robots.txt"), "w") as f:
+        f.write(f"User-agent: *\nAllow: /\n\nSitemap: {BASE}/sitemap.xml\n")
+    urls = "".join(f"  <url><loc>{BASE}/{p['path']}</loc><lastmod>{TODAY}</lastmod></url>\n" for p in PAGES)
+    with open(os.path.join(OUT, "sitemap.xml"), "w") as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
+    print("built", OUT)
+
+
+if __name__ == "__main__":
+    build()

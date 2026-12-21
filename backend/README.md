@@ -15,7 +15,8 @@
 7. Rebuild the site: `python3 source/build.py` (`ENROLL_LIVE=0` keeps /enroll/ unlisted while you test).
 
 ## Each quarter
-- Update `WINDOWS` (your weekly teaching hours, Pacific time) and `SKIP_DATES` in `source/server.js`.
+- Teaching hours are 12:00 to 8:00 PM Pacific every day (`WINDOWS` in `source/server.js`); your calendars decide the rest. Update `SKIP_DATES` (holidays) and the test dates in `source/core.js`.
+- Until your CS calendar shares free/busy with the tutoring account, `FALLBACK_BUSY` holds that quarter's class times. Update it each quarter, or share the calendar and it's no longer needed.
 - Remove past tests from `TESTS` in `source/core.js` and add new ones.
 - Rebuild, paste the new `Code.gs`, then Deploy > Manage deployments > Edit > New version. This keeps the same URL.
 

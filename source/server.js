@@ -2,13 +2,14 @@
    Lakshya Chauhan Tutoring: enrollment back office (Google Apps Script)
 
    What it does
-   - Tells the website which weekly hours are open (your teaching hours minus your calendar).
-   - Picks the best weekly class times for a family (the scheduler lives in the Core section above).
+   - Plans a family's sessions week by week: your limits first (teaching hours, every busy block on
+     your calendars, full days off, holidays), then the family's weekly availability. The scheduler
+     lives in the Core section above.
    - Records the signed agreement and opens a Stripe Checkout for the exact plan price.
    - After payment: books the classes on your calendar with a Google Meet link, invites the family,
      saves the signed agreement as a PDF, and emails everyone.
    - Every 15 minutes: finishes enrollments whose families closed the tab after paying, releases
-     abandoned holds, and books each new month of classes for monthly plans.
+     abandoned holds, and plans and books each new month of sessions for monthly plans.
 
    Settings: edit CONFIG below. Your Stripe secret key goes in Project Settings > Script properties
    as STRIPE_SECRET_KEY (never paste it into this file).
@@ -19,19 +20,24 @@ var CONFIG = {
 	ENROLL_PATH: '/enroll/',
 	TZ: 'America/Los_Angeles',
 	BOOKING_CALENDAR: 'primary',
-	// Calendars checked for conflicts. Others only count if they share free/busy with this account.
-	BUSY_CALENDARS: ['primary', 'lakshy16@cs.washington.edu', 'lakshya.c@prepexpert.com'],
-	// Weekly teaching hours in Pacific time, as [start, end] minutes after midnight. 0 = Sunday.
-	// Winter 2027: built around CSE 446/447/455 and ENGL 388. Update each quarter.
-	WINDOWS: {
-		0: [[600, 1020]],               // Sun 10:00 AM - 5:00 PM
-		1: [[810, 930], [990, 1200]],   // Mon 1:30 - 3:30 PM, 4:30 - 8:00 PM
-		2: [[720, 1200]],               // Tue 12:00 - 8:00 PM
-		3: [[810, 930], [990, 1200]],   // Wed 1:30 - 3:30 PM, 4:30 - 8:00 PM
-		4: [[780, 1200]],               // Thu 1:00 - 8:00 PM
-		5: [[720, 930], [990, 1200]],   // Fri 12:00 - 3:30 PM, 4:30 - 8:00 PM
-		6: [[540, 1020]]                // Sat 9:00 AM - 5:00 PM
+	// Calendars checked for conflicts: anything marked Busy blocks that time, and an all-day event
+	// marked Busy blocks the whole day. Calendars other than this account's own only count once they
+	// share free/busy with this account (run checkSetup to see which ones are connected).
+	BUSY_CALENDARS: [
+		'primary',                          // tutoring (lakshya@lakshyachauhantutoring.com)
+		'lakshyac1106@gmail.com',           // personal
+		'lakshy16@cs.washington.edu',       // CS / classes
+		'lakshya.c@prepexpert.com'          // Prep Expert
+	],
+	// Used only while a calendar above isn't shared yet: its known weekly busy times (Pacific).
+	FALLBACK_BUSY: {
+		'lakshy16@cs.washington.edu': {
+			from: '2027-01-04', to: '2027-03-12',   // Winter 2027: CSE 446/447/455 and ENGL 388
+			weekly: { 1: [[540, 620], [690, 800], [930, 980]], 2: [[600, 680]], 3: [[540, 620], [690, 800], [930, 980]], 4: [[600, 680], [690, 740]], 5: [[930, 980]] }
+		}
 	},
+	// Teaching hours in Pacific time, as [start, end] minutes after midnight. 0 = Sunday.
+	WINDOWS: { 0: [[720, 1200]], 1: [[720, 1200]], 2: [[720, 1200]], 3: [[720, 1200]], 4: [[720, 1200]], 5: [[720, 1200]], 6: [[720, 1200]] },   // 12:00 - 8:00 PM every day
 	HOLD_MINUTES: 31,                   // how long a time stays held while the family pays
 	NOTIFY: 'lakshya@lakshyachauhantutoring.com',
 	STRIPE_VERSION: '2024-06-20'
@@ -39,7 +45,7 @@ var CONFIG = {
 
 var DAY_MS = 86400000;
 var COLS = ['id', 'created', 'status', 'expiresAt', 'parentName', 'parentEmail', 'parentPhone', 'studentName', 'studentEmail',
-	'grade', 'subject', 'course', 'testId', 'current', 'target', 'perWeek', 'payment', 'familyTz', 'schedule', 'firstDate',
+	'grade', 'subject', 'course', 'testId', 'current', 'target', 'hoursPerWeek', 'payment', 'familyTz', 'schedule', 'firstDate',
 	'priceText', 'planInput', 'signedName', 'signedAt', 'agreementHash', 'shareResults', 'signedHtml', 'stripeSession',
 	'customer', 'subscription', 'meetLink', 'eventIds', 'scheduledThrough', 'agreementFile', 'flags', 'notes'];
 
@@ -100,12 +106,12 @@ function apiOptions_(b) {
 	if (!Object.keys(c.avail).length) throw userError_('Please mark the times that work for your student.');
 	var range = planRange_(c);
 	var busy = busy_(range.from, range.to, null);
-	var opts = Core.findOptions({ k: c.perWeek, windows: CONFIG.WINDOWS, busy: busy, familyTz: c.familyTz, avail: c.avail, startDate: c.startDate, endMs: range.to, nowMs: now, max: 3 });
+	var opts = Core.findSchedules({ hoursPerWeek: c.hoursPerWeek, windows: CONFIG.WINDOWS, busy: busy, familyTz: c.familyTz, avail: c.avail,
+		startDate: c.startDate, nowMs: now, testId: c.testId, months: c.months, ongoing: c.ongoing, max: 3 });
 	return {
 		ok: true, nowMs: now,
 		options: opts.map(function (o) {
-			var plan = Core.buildPlan(planInput_(c, o.slots, now));
-			return { slots: o.slots, score: o.score, plan: publicPlan_(plan) };
+			return { template: o.template, sessions: o.sessions, moved: o.moved, score: o.score };
 		})
 	};
 }
@@ -120,25 +126,22 @@ function apiCheckout_(b) {
 	if (!c.isGuardian) throw userError_('Only a parent or legal guardian can sign the agreement.');
 	if (!c.agreeTerms) throw userError_('Please check the box to agree to the tutoring agreement.');
 	if (norm_(c.signedName) !== norm_(c.parentName)) throw userError_('Please type your full name exactly as entered above to sign.');
-	if (c.slots.length !== c.perWeek) throw userError_('Please pick your class times again.');
+	var tplMin = c.template.reduce(function (a, x) { return a + x.dur; }, 0);
+	if (!c.template.length || tplMin !== c.hoursPerWeek * 60 || !c.sessions.length) throw userError_('Please pick your session times again.');
 	if (!(planNow > now - 3 * 3600000 && planNow <= now + 60000)) throw userError_('This page has been open for a while, so the times may have changed. Please go back and find times again.', 'STALE');
-	c.slots.forEach(function (s) {
-		var inWindow = (CONFIG.WINDOWS[s.dow] || []).some(function (w) { return s.min >= w[0] && s.min + Core.SESSION_MIN <= w[1]; });
-		if (!inWindow) throw userError_('Please pick your class times again.');
-	});
 
 	throttle_('co-' + c.parentEmail, 5, 'Too many attempts. Please wait an hour or email ' + CONFIG.NOTIFY + '.');
 	throttle_('co-all', 40, 'Online enrollment is busy right now. Please try again in an hour.');
 	var lock = LockService.getScriptLock();
 	lock.waitLock(25000);
 	try {
-		var input = planInput_(c, c.slots, planNow), plan = Core.buildPlan(input);
-		if (!plan.sessions.length) throw userError_('There are no class dates left before the test. Please pick a later test date.');
-		if (c.payment === 'upfront' && !plan.upfront) throw userError_('Paying upfront needs more than 8 hours of classes. Please choose monthly payment.');
-		var first = plan.sessions[0].ms, last = plan.sessions[plan.sessions.length - 1].ms + 3600000;
-		var busy = busy_(first - 3600000, last, null);
-		var clash = plan.sessions.some(function (s) { return overlapsAny_(s.ms, s.ms + Core.SESSION_MIN * 60000, busy); });
-		if (clash) throw userError_('One of those times was just taken. Please choose your times again.', 'TAKEN');
+		var input = planInput_(c, planNow), range = planRange_(c);
+		// every session must still be free, inside your teaching hours and the plan's weeks, and within the weekly hours
+		var sessions = Core.checkSessions(input, c.sessions, busy_(range.from, range.to, null), CONFIG.WINDOWS);
+		if (!sessions) throw userError_('One of those times was just taken. Please choose your times again.', 'TAKEN');
+		input.sessions = sessions;
+		var plan = Core.planFromSessions(input, input.template, sessions);
+		if (c.payment === 'upfront' && !plan.upfront) throw userError_('Paying upfront needs more than 8 hours of tutoring. Please choose monthly payment.');
 
 		var signedDate = Core.localDate(planNow, c.familyTz);
 		var html = Core.agreementHtml(agreementData_(c, plan, signedDate));
@@ -152,8 +155,8 @@ function apiCheckout_(b) {
 			id: id, created: new Date(now).toISOString(), status: 'HOLD', expiresAt: expires,
 			parentName: c.parentName, parentEmail: c.parentEmail, parentPhone: c.parentPhone,
 			studentName: c.studentName, studentEmail: c.studentEmail, grade: c.grade, subject: c.subject, course: c.course,
-			testId: plan.testId || '', current: c.current, target: c.target, perWeek: c.perWeek, payment: c.payment, familyTz: c.familyTz,
-			schedule: Core.scheduleText(plan.slots, plan.startDate, c.familyTz), firstDate: plan.firstDate, priceText: priceText_(plan, c.payment),
+			testId: plan.testId || '', current: c.current, target: c.target, hoursPerWeek: c.hoursPerWeek, payment: c.payment, familyTz: c.familyTz,
+			schedule: Core.templateText(plan.template, plan.startDate, c.familyTz), firstDate: plan.firstDate, priceText: priceText_(plan, c.payment),
 			planInput: JSON.stringify(input), signedName: c.signedName, signedAt: new Date(now).toISOString(), agreementHash: hash,
 			shareResults: c.shareResults ? 'yes' : 'no', signedHtml: html, stripeSession: session.id, scheduledThrough: '', flags: '', notes: c.notes
 		};
@@ -200,19 +203,22 @@ function checkBasics_(c, now) {
 	if (!c.startDate || c.startDate < minStart) throw userError_('Please choose a start date on or after ' + Core.longDate(minStart) + '.');
 	if (c.testId && Core.daysBetween(c.startDate, Core.test(c.testId).date) < 7) throw userError_('That test is less than a week after your start date. Please pick a later test or an earlier start date.');
 }
-function planInput_(c, slots, nowMs) {
-	return { subject: c.subject, testId: c.testId, months: c.months, ongoing: c.ongoing, slots: slots, startDate: c.startDate, nowMs: nowMs };
+function planInput_(c, nowMs) {
+	return { subject: c.subject, testId: c.testId, months: c.months, ongoing: c.ongoing, hoursPerWeek: c.hoursPerWeek, startDate: c.startDate,
+		nowMs: nowMs, familyTz: c.familyTz, avail: c.avail, template: c.template, sessions: [] };
+}
+function planOf_(r) {
+	// the plan saved with an enrollment (null for rows from before hours-per-week plans)
+	var input = JSON.parse(r.planInput || '{}');
+	if (!input.template || !input.sessions) return null;
+	var plan = Core.planFromSessions(input, input.template, input.sessions);
+	plan.input = input;
+	return plan;
 }
 function planRange_(c) {
 	var from = Core.zonedToMs(c.startDate, 0, CONFIG.TZ), t = c.testId ? Core.test(c.testId) : null;
 	var to = t ? Core.zonedToMs(t.date, 0, CONFIG.TZ) : Core.zonedToMs(Core.addDays(c.startDate, c.ongoing ? 56 : 31 * c.months + 7), 0, CONFIG.TZ);
 	return { from: from, to: to };
-}
-function publicPlan_(p) {
-	return {
-		kind: p.kind, perWeek: p.perWeek, rate: p.rate, hours: p.hours, periods: p.periods, firstDate: p.firstDate, lastDate: p.lastDate,
-		monthly: p.monthly, upfront: p.upfront, sessions: p.sessions.map(function (s) { return s.ms; })
-	};
 }
 function agreementData_(c, plan, signedDate) {
 	return {
@@ -223,8 +229,8 @@ function agreementData_(c, plan, signedDate) {
 }
 function priceText_(plan, payment) {
 	var m = plan.monthly;
-	if (payment === 'upfront') return Core.money(plan.upfront.total) + ' upfront for ' + plan.hours + ' classes';
-	if (!m.recurring) return Core.money(m.total) + ' for ' + plan.hours + ' classes';
+	if (payment === 'upfront') return Core.money(plan.upfront.total) + ' upfront for ' + Core.hoursText(plan.hours);
+	if (!m.recurring) return Core.money(m.total) + ' for ' + Core.hoursText(plan.hours);
 	var later = m.months.slice(1).map(function (x) { return Core.money(x.amount) + ' on ' + Core.monthDay(x.chargeDate); });
 	return Core.money(m.dueNow) + ' at sign-up for month 1, then ' + (plan.kind === 'ongoing' ? Core.money(m.fee) + ' the day before each new month' : later.join(', ')) + (m.total ? ' (' + Core.money(m.total) + ' total)' : ' (month to month)');
 }
@@ -239,7 +245,7 @@ function overlapsAny_(s, e, busy) { for (var i = 0; i < busy.length; i++) if (bu
 
 /* -------------------------------------------------------------------- availability */
 function busy_(fromMs, toMs, exceptId) {
-	var list = [];
+	var list = [], visible = {};
 	var ids = CONFIG.BUSY_CALENDARS.map(function (id) { return id === 'primary' ? CalendarApp.getDefaultCalendar().getId() : id; });
 	for (var t = fromMs; t < toMs; t += 56 * DAY_MS) {
 		var res = Calendar.Freebusy.query({
@@ -249,26 +255,52 @@ function busy_(fromMs, toMs, exceptId) {
 		Object.keys(res.calendars || {}).forEach(function (k) {
 			var cal = res.calendars[k];
 			if (cal.errors && cal.errors.length) return;   // not shared with this account
+			visible[k] = true;
 			(cal.busy || []).forEach(function (x) { list.push([Date.parse(x.start), Date.parse(x.end)]); });
 		});
 	}
-	// times held by families who are paying right now, and future months of monthly plans
+	// calendars that aren't shared yet: their known weekly busy times
+	Object.keys(CONFIG.FALLBACK_BUSY).forEach(function (id) {
+		if (visible[id]) return;
+		var f = CONFIG.FALLBACK_BUSY[id];
+		for (var d = Core.localDate(fromMs, CONFIG.TZ); Core.zonedToMs(d, 0, CONFIG.TZ) < toMs; d = Core.addDays(d, 1)) {
+			if (d < f.from || d > f.to) continue;
+			(f.weekly[Core.dowOf(d)] || []).forEach(function (w) { list.push([Core.zonedToMs(d, w[0], CONFIG.TZ), Core.zonedToMs(d, w[1], CONFIG.TZ)]); });
+		}
+	});
+	// times held by families who are paying right now, and the planned future months of monthly plans
 	readRows_().forEach(function (r) {
 		if (r.id === exceptId) return;
-		var live = (r.status === 'HOLD' && +r.expiresAt > Date.now()) || r.status === 'CONFIRMED' || r.status === 'NEEDS_ATTENTION';
+		var live = (r.status === 'HOLD' && +r.expiresAt > Date.now()) || r.status === 'CONFIRMED' || r.status === 'NEEDS_ATTENTION' || r.status === 'PAID';
 		if (!live || !r.planInput) return;
-		reservedSessions_(r, toMs).forEach(function (ms) {
-			if (ms + 3600000 > fromMs && ms < toMs) list.push([ms, ms + Core.SESSION_MIN * 60000]);
-		});
+		reservedSessions_(r, fromMs, toMs).forEach(function (x) { list.push(x); });
 	});
 	return list.sort(function (a, b) { return a[0] - b[0]; });
 }
-function reservedSessions_(r, untilMs) {
-	var input = JSON.parse(r.planInput), plan = Core.buildPlan(input);
-	if (plan.kind !== 'ongoing') return plan.sessions.map(function (s) { return s.ms; });
-	var n = 1;
-	while (n < 60 && Core.monthStartMs(plan.firstDate, n) < untilMs) n++;
-	return Core.sessions({ slots: plan.slots, startDate: plan.startDate, firstDate: plan.firstDate, cutoffMs: null }, n).map(function (s) { return s.ms; });
+function reservedSessions_(r, fromMs, toMs) {
+	// Sessions not on the calendar yet: the whole plan while a family is paying, later months after that.
+	var plan;
+	try { plan = planOf_(r); } catch (e) { plan = null; }
+	if (!plan) return [];
+	var through = r.status === 'HOLD' ? -1 : (r.scheduledThrough === '' ? -1 : +r.scheduledThrough), out = [];
+	plan.sessions.forEach(function (s) {
+		if (s.period > through && s.ms < toMs && s.ms + s.dur * 60000 > fromMs) out.push([s.ms, s.ms + s.dur * 60000]);
+	});
+	if (plan.kind === 'ongoing') {
+		// month-to-month plans hold their regular weekly times for the months ahead
+		var input = plan.input;
+		for (var i = Math.max(1, through + 1); i < 24 && Core.monthStartMs(input.startDate, i) < toMs; i++) {
+			Core.weeks(input, i, i + 1).forEach(function (wk) {
+				input.template.forEach(function (ts) {
+					var d = Core.firstOnOrAfter(wk.start, ts.dow);
+					if (d >= wk.end) return;
+					var ms = Core.zonedToMs(d, ts.min, CONFIG.TZ);
+					if (ms < toMs && ms + ts.dur * 60000 > fromMs) out.push([ms, ms + ts.dur * 60000]);
+				});
+			});
+		}
+	}
+	return out;
 }
 
 /* -------------------------------------------------------------------- Stripe */
@@ -299,10 +331,10 @@ function createCheckout_(id, c, plan, expiresMs) {
 	// One payment at checkout: the upfront total, or month 1. For monthly plans the card is saved and the
 	// later months are charged automatically after checkout (see createRecurring_).
 	var m = plan.monthly, up = c.payment === 'upfront', first = m.months[0];
-	var desc = Core.subjectLabel(c) + ' for ' + c.studentName + ': ' + Core.scheduleText(plan.slots, plan.startDate, c.familyTz);
-	var name = up ? 'Tutoring: ' + plan.hours + ' one-hour classes, paid upfront'
-		: !m.recurring ? 'Tutoring: ' + plan.hours + ' one-hour classes (' + Core.monthDay(plan.firstDate) + (plan.testDate ? ' to test day' : '') + ')'
-		: 'Tutoring, ' + Core.monthLabel(plan, first) + ': ' + first.classes + ' classes';
+	var desc = Core.subjectLabel(c) + ' for ' + c.studentName + ': ' + Core.templateText(plan.template, plan.startDate, c.familyTz);
+	var name = up ? 'Tutoring: ' + Core.hoursText(plan.hours) + ', paid upfront'
+		: !m.recurring ? 'Tutoring: ' + Core.hoursText(plan.hours) + ' (' + Core.monthDay(plan.firstDate) + (plan.testDate ? ' to test day' : '') + ')'
+		: 'Tutoring, ' + Core.monthLabel(plan, first) + ': ' + Core.hoursText(first.hours);
 	var p = {
 		mode: 'payment', customer_creation: 'always',
 		client_reference_id: id, customer_email: c.parentEmail, metadata: { booking_id: id, student: c.studentName },
@@ -321,7 +353,6 @@ function createCheckout_(id, c, plan, expiresMs) {
 	}
 	return stripe_('post', 'checkout/sessions', p, 'checkout-' + id);
 }
-function planName_(plan) { return 'Tutoring: ' + (4 * plan.perWeek) + ' hours a month (' + plan.perWeek + (plan.perWeek === 1 ? ' class' : ' classes') + ' a week)'; }
 function productId_() {
 	// one "Tutoring" product per Stripe mode, created on first use
 	var key = 'PRODUCT_' + (/_test_/.test(stripeKey_()) ? 'TEST' : 'LIVE'), id = prop_(key);
@@ -334,16 +365,16 @@ function productId_() {
 function createRecurring_(row, plan, session) {
 	// Months 2 onward, charged the day before each month starts with the card saved at checkout.
 	var m = plan.monthly, pi = stripe_('get', 'payment_intents/' + session.payment_intent), pm = pi.payment_method;
-	var desc = Core.subjectLabel(row) + ' for ' + row.studentName + ': ' + row.schedule + ' (' + planName_(plan) + ')';
+	var desc = Core.subjectLabel(row) + ' for ' + row.studentName + ': ' + row.schedule + ' (' + Core.planName(plan.hoursPerWeek) + ')';
 	var item = function (amount) { return { price_data: { currency: 'usd', product: productId_(), unit_amount: Math.round(amount * 100), recurring: { interval: 'month' } } }; };
-	var startSec = Math.floor(Core.chargeMs(plan.firstDate, 1) / 1000);
+	var startSec = Math.floor(Core.chargeMs(plan.startDate, 1) / 1000);
 	if (plan.kind === 'ongoing' || plan.kind === 'months') {
 		var p = { customer: session.customer, default_payment_method: pm, items: [item(m.fee)], description: desc, metadata: { booking_id: row.id },
 			billing_cycle_anchor: startSec, proration_behavior: 'none' };
 		if (plan.kind === 'months') p.cancel_at = Math.floor(m.endMs / 1000);
 		return stripe_('post', 'subscriptions', p, 'subscription-' + row.id).id;
 	}
-	// Test prep: full months at the monthly fee, then a shorter final month billed for its classes only.
+	// Test prep: full months at the monthly fee, then a shorter final month billed for its hours only.
 	var rest = m.months.slice(1), phases = [], fullN = rest.filter(function (x) { return x.full; }).length, last = rest[rest.length - 1];
 	if (fullN) phases.push({ items: [item(m.fee)], iterations: fullN });
 	if (last && !last.full) phases.push({ items: [item(last.amount)], iterations: 1 });
@@ -367,7 +398,7 @@ function recurringStatus_(id) {
 
 /* -------------------------------------------------------------------- after payment */
 function finalize_(row, session) {
-	var problems = [], plan = Core.buildPlan(JSON.parse(row.planInput)), patch = {};
+	var problems = [], plan = planOf_(row), patch = {};
 	var sub = '', problems0 = [], monthly = row.payment === 'monthly' && plan.monthly.recurring;
 	if (monthly) {
 		try { sub = createRecurring_(row, plan, session); }
@@ -380,10 +411,10 @@ function finalize_(row, session) {
 	for (var k in patch) row[k] = patch[k];
 
 	problems = problems.concat(problems0);
-	var through = monthly ? 0 : plan.periods - 1;
+	var through = monthly ? 0 : plan.monthly.months[plan.monthly.months.length - 1].i;
 	var toBook = plan.sessions.filter(function (s) { return s.period <= through; });
 	try {
-		var booked = bookSessions_(row, toBook, null);
+		var booked = bookSessions_(row, toBook, plan.input.template, null);
 		row.meetLink = booked.meet; row.eventIds = JSON.stringify(booked.ids); row.scheduledThrough = through;
 		updateRow_(row.id, { meetLink: booked.meet, eventIds: row.eventIds, scheduledThrough: through });
 	} catch (e) { problems.push('Could not create the calendar events: ' + e.message); }
@@ -397,19 +428,24 @@ function finalize_(row, session) {
 	updateRow_(row.id, { status: problems.length ? 'NEEDS_ATTENTION' : 'CONFIRMED', notes: (row.notes ? row.notes + '\n' : '') + problems.join('\n') });
 }
 
-function bookSessions_(row, sessions, meet) {
-	// one recurring event per run of consecutive weeks, all sharing one Meet link
+function bookSessions_(row, sessions, template, meet) {
+	// Sessions at their regular time become one weekly series per run of consecutive weeks; a session
+	// moved to another time that week gets its own event. All share one Meet link.
 	var ids = row.eventIds ? JSON.parse(row.eventIds) : [], conf = null;
 	if (meet && row.eventIds) {
 		try { var prev = Calendar.Events.get(calendarId_(), ids[0]); conf = prev.conferenceData || null; } catch (e) { conf = null; }
 	}
-	var runs = [];
-	var bySlot = {};
-	sessions.forEach(function (s) { (bySlot[s.slot] = bySlot[s.slot] || []).push(s); });
+	var runs = [], bySlot = {};
+	sessions.forEach(function (s) {
+		var p = Core.tzParts(s.ms, CONFIG.TZ), min = p.h * 60 + p.mi, ti = -1;
+		template.forEach(function (t, i) { if (ti < 0 && t.dow === p.dow && t.min === min && t.dur === s.dur) ti = i; });
+		if (ti < 0) runs.push([s]);
+		else (bySlot[ti] = bySlot[ti] || []).push(s);
+	});
 	Object.keys(bySlot).forEach(function (k) {
 		var list = bySlot[k].sort(function (a, b) { return a.ms - b.ms; }), run = [list[0]];
 		for (var i = 1; i < list.length; i++) {
-			if (Core.daysBetween(list[i - 1].date, list[i].date) === 7) run.push(list[i]);
+			if (Core.daysBetween(Core.localDate(list[i - 1].ms, CONFIG.TZ), Core.localDate(list[i].ms, CONFIG.TZ)) === 7) run.push(list[i]);
 			else { runs.push(run); run = [list[i]]; }
 		}
 		runs.push(run);
@@ -418,16 +454,16 @@ function bookSessions_(row, sessions, meet) {
 	var subj = Core.subjectLabel(row), attendees = [{ email: row.parentEmail }];
 	if (row.studentEmail) attendees.push({ email: row.studentEmail });
 	runs.forEach(function (run) {
-		var s = run[0];
+		var s = run[0], single = run.length === 1;
 		var ev = {
 			summary: 'Tutoring: ' + row.studentName + ' (' + (Core.SUBJECTS[row.subject] || {}).short + ')',
-			description: subj + ' with Lakshya Chauhan.\nRegular time: ' + row.schedule + '\nJoin from a quiet space with your camera on. To cancel or move a class, reply to Lakshya at least 24 hours before it starts.\n\nBooked on lakshyachauhantutoring.com (record ' + row.id + ').',
+			description: subj + ' with Lakshya Chauhan.\nRegular times: ' + row.schedule + '\nJoin from a quiet space with your camera on. To cancel or move a session, reply to Lakshya at least 24 hours before it starts.\n\nBooked on lakshyachauhantutoring.com (record ' + row.id + ').',
 			start: { dateTime: localIso_(s.ms), timeZone: CONFIG.TZ },
-			end: { dateTime: localIso_(s.ms + Core.SESSION_MIN * 60000), timeZone: CONFIG.TZ },
+			end: { dateTime: localIso_(s.ms + s.dur * 60000), timeZone: CONFIG.TZ },
 			attendees: attendees, guestsCanModify: false, guestsCanInviteOthers: false,
 			extendedProperties: { private: { enrollment: row.id } }
 		};
-		if (run.length > 1) ev.recurrence = ['RRULE:FREQ=WEEKLY;COUNT=' + run.length];
+		if (!single) ev.recurrence = ['RRULE:FREQ=WEEKLY;COUNT=' + run.length];
 		ev.conferenceData = conf
 			? { conferenceId: conf.conferenceId, conferenceSolution: conf.conferenceSolution, entryPoints: conf.entryPoints }
 			: { createRequest: { requestId: Utilities.getUuid(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
@@ -438,6 +474,9 @@ function bookSessions_(row, sessions, meet) {
 	var link = '';
 	if (conf && conf.entryPoints) conf.entryPoints.forEach(function (p) { if (p.entryPointType === 'video') link = p.uri; });
 	return { ids: ids, meet: link || meet || '' };
+}
+function movedText_(sessions, tz) {
+	return sessions.filter(function (s) { return s.moved; }).map(function (s) { return Core.sessionLabel(s.ms, tz, s.dur); });
 }
 function calendarId_() { return CONFIG.BOOKING_CALENDAR === 'primary' ? CalendarApp.getDefaultCalendar().getId() : CONFIG.BOOKING_CALENDAR; }
 function localIso_(ms) { return Utilities.formatDate(new Date(ms), CONFIG.TZ, "yyyy-MM-dd'T'HH:mm:ss"); }
@@ -458,21 +497,23 @@ function agreementPdf_(row) {
 
 function emailFamily_(row, plan, pdf) {
 	var first = (row.parentName || '').split(' ')[0] || 'there', tz = row.familyTz, sub = row.subject;
-	var firstLabel = Core.sessionLabel(plan.sessions[0].ms, tz), m = plan.monthly, monthly = !!row.subscription;
+	var firstLabel = Core.sessionLabel(plan.sessions[0].ms, tz, plan.sessions[0].dur), m = plan.monthly, monthly = !!row.subscription;
+	var booked = plan.sessions.filter(function (s) { return s.period <= (+row.scheduledThrough || 0); }), moved = movedText_(booked, tz);
 	var prep = sub === 'sat' || sub === 'psat'
-		? '<li>Before the first class, please have ' + Core.esc(row.studentName) + ' take a full-length practice test in the Bluebook app and send me the score report.</li>'
-		: sub === 'act' ? '<li>Before the first class, please have ' + Core.esc(row.studentName) + ' take a full-length official ACT practice test and send me the scores.</li>'
-		: '<li>Before the first class, please send me the current unit, the textbook if there is one, and any upcoming test dates.</li>';
+		? '<li>Before the first session, please have ' + Core.esc(row.studentName) + ' take a full-length practice test in the Bluebook app and send me the score report.</li>'
+		: sub === 'act' ? '<li>Before the first session, please have ' + Core.esc(row.studentName) + ' take a full-length official ACT practice test and send me the scores.</li>'
+		: '<li>Before the first session, please send me the current unit, the textbook if there is one, and any upcoming test dates.</li>';
 	var html = '<div style="font-family:Georgia,serif;font-size:15px;line-height:1.55;color:#1c1c1c">'
 		+ '<p>Hi ' + Core.esc(first) + ',</p>'
 		+ '<p>Thank you for enrolling ' + Core.esc(row.studentName) + '! Here are the details.</p>'
-		+ '<p><b>Schedule:</b> ' + Core.esc(row.schedule) + '<br><b>First class:</b> ' + Core.esc(firstLabel)
-		+ (row.meetLink ? '<br><b>Google Meet:</b> <a href="' + row.meetLink + '">' + row.meetLink + '</a> (the same link every week)' : '')
+		+ '<p><b>Schedule:</b> ' + Core.esc(row.schedule) + ' (' + Core.hoursText(plan.hoursPerWeek) + ' a week)<br><b>First session:</b> ' + Core.esc(firstLabel)
+		+ (row.meetLink ? '<br><b>Google Meet:</b> <a href="' + row.meetLink + '">' + row.meetLink + '</a> (the same link for every session)' : '')
 		+ '<br><b>Plan:</b> ' + Core.esc(row.priceText) + '</p>'
-		+ '<p>Calendar invites ' + (monthly ? 'for the first month are' : 'for every class are') + ' on their way from this address.'
+		+ (moved.length ? '<p><b>Weeks at a different time</b> (because of my schedule, a holiday, or test day):<br>' + moved.map(Core.esc).join('<br>') + '</p>' : '')
+		+ '<p>Calendar invites ' + (monthly ? 'for the first month are' : 'for every session are') + ' on their way from this address.'
 		+ (monthly ? ' Each new month\'s invites arrive a few days before it starts, after that month\'s payment.' : '') + '</p>'
 		+ '<p><b>Next steps</b></p><ul>' + prep
-		+ '<li>To cancel or move a class, reply to this email at least 24 hours before it starts.</li></ul>'
+		+ '<li>To cancel or move a session, reply to this email at least 24 hours before it starts.</li></ul>'
 		+ '<p>Your signed tutoring agreement is attached for your records. If you have any questions, just reply here.</p>'
 		+ '<p>Warmly,<br>Lakshya<br><a href="' + CONFIG.SITE + '">lakshyachauhantutoring.com</a></p></div>';
 	var opts = { to: row.parentEmail, subject: 'You\'re enrolled: ' + row.studentName + '\'s tutoring with Lakshya', htmlBody: html, name: 'Lakshya Chauhan Tutoring', replyTo: CONFIG.NOTIFY };
@@ -483,13 +524,14 @@ function emailFamily_(row, plan, pdf) {
 
 function emailTutor_(row, plan, pdf, problems) {
 	var lines = [
-		(problems.length ? 'NEEDS ATTENTION: ' + problems.join(' | ') : 'All set: classes booked and the family emailed.'), '',
+		(problems.length ? 'NEEDS ATTENTION: ' + problems.join(' | ') : 'All set: sessions booked and the family emailed.'), '',
 		'Student: ' + row.studentName + (row.grade ? ' (grade ' + row.grade + ')' : '') + (row.studentEmail ? ', ' + row.studentEmail : ''),
 		'Parent: ' + row.parentName + ', ' + row.parentEmail + (row.parentPhone ? ', ' + row.parentPhone : ''),
 		'Focus: ' + Core.subjectLabel(row) + (plan.testLabel ? ' for the ' + plan.testLabel : '') + (row.current ? ', current ' + row.current : '') + (row.target ? ', goal ' + row.target : ''),
-		'Schedule (Pacific): ' + Core.scheduleText(plan.slots, plan.startDate, CONFIG.TZ),
+		'Schedule (Pacific): ' + Core.templateText(plan.template, plan.startDate, CONFIG.TZ) + ' (' + Core.hoursText(plan.hoursPerWeek) + ' a week)',
 		'Schedule (family): ' + row.schedule,
-		'First class: ' + Core.sessionLabel(plan.sessions[0].ms, CONFIG.TZ) + ', ' + plan.hours + ' classes in the plan',
+		'First session: ' + Core.sessionLabel(plan.sessions[0].ms, CONFIG.TZ, plan.sessions[0].dur) + ', ' + Core.hoursText(plan.hours) + ' planned' + (plan.kind === 'ongoing' ? ' for month 1' : ''),
+		'Moved sessions (Pacific): ' + (movedText_(plan.sessions, CONFIG.TZ).join('; ') || 'none'),
 		'Payment: ' + row.priceText,
 		'Meet: ' + (row.meetLink || '-'),
 		'Agreement: ' + (pdf ? pdf.getUrl() : '-'),
@@ -518,9 +560,13 @@ function reconcile() {
 }
 
 function renew_(r) {
-	var plan = Core.buildPlan(JSON.parse(r.planInput)), next = (+r.scheduledThrough || 0) + 1;
-	if (plan.kind !== 'ongoing' && next >= plan.periods) return;             // every month already booked
-	var ps = Core.monthStartMs(plan.firstDate, next);
+	var plan = planOf_(r), next = (+r.scheduledThrough || 0) + 1;
+	if (!plan) return;
+	var input = plan.input, months = plan.monthly.months, billed = null;
+	if (plan.kind === 'ongoing') billed = 4 * plan.hoursPerWeek * 60;
+	else months.forEach(function (x) { if (x.i === next) billed = Math.round(x.hours * 60); });
+	if (billed === null) return;                                              // every month already booked
+	var ps = Core.monthStartMs(input.startDate, next);
 	if (Date.now() < ps - 3 * DAY_MS) return;                                // book each month 3 days ahead
 	var status = recurringStatus_(r.subscription), flags = r.flags || '';
 	if (status === 'canceled' || status === 'incomplete_expired') {
@@ -535,14 +581,31 @@ function renew_(r) {
 		}
 		return;
 	}
-	var all = plan.kind === 'ongoing'
-		? Core.sessions({ slots: plan.slots, startDate: plan.startDate, firstDate: plan.firstDate, cutoffMs: null }, next + 1)
-		: plan.sessions;
-	var month = all.filter(function (s) { return s.period === next; });
-	if (month.length) {
-		var booked = bookSessions_(r, month, r.meetLink);
+	// Plan this month again against your calendar as it is now: regular times first, and any session that
+	// clashes moves to another time that week within the family's availability.
+	var weeks = Core.weeks(input, next, next + 1), target = {};
+	target[next] = billed;
+	var from = Core.zonedToMs(weeks.length ? weeks[0].start : Core.monthStart(input.startDate, next), 0, CONFIG.TZ);
+	var to = Core.zonedToMs(weeks.length ? weeks[weeks.length - 1].end : Core.monthStart(input.startDate, next + 1), 0, CONFIG.TZ);
+	var ctx = Core.makeCtx({ windows: CONFIG.WINDOWS, busy: busy_(from, to, r.id), familyTz: input.familyTz, avail: input.avail, nowMs: Date.now() - 2 * DAY_MS, testId: input.testId });
+	var res = Core.planWeeks(ctx, input.template, weeks, target);
+	if (res.sessions.length) {
+		var booked = bookSessions_(r, res.sessions, input.template, r.meetLink);
 		updateRow_(r.id, { eventIds: JSON.stringify(booked.ids), scheduledThrough: next });
 	} else updateRow_(r.id, { scheduledThrough: next });
+	if (res.unfilled) {
+		MailApp.sendEmail(CONFIG.NOTIFY, '[Action needed] Schedule ' + r.studentName + ' by hand',
+			'Month ' + (next + 1) + ' of ' + r.studentName + '\'s plan is paid for ' + Core.hoursText(billed / 60) + ', but ' + Core.hoursText(res.unfilled / 60)
+			+ ' didn\'t fit your calendar and the family\'s times. Please set those sessions up with ' + r.parentName + ' (' + r.parentEmail + ') or credit them.\n\nRecord ' + r.id);
+	}
+	if (res.moved) {
+		var list = movedText_(res.sessions, r.familyTz);
+		MailApp.sendEmail({ to: r.parentEmail, replyTo: CONFIG.NOTIFY, name: 'Lakshya Chauhan Tutoring',
+			subject: r.studentName + '\'s sessions for month ' + (next + 1),
+			body: 'Hi ' + ((r.parentName || '').split(' ')[0] || 'there') + ',\n\nInvites for month ' + (next + 1) + ' of ' + r.studentName + '\'s tutoring are on their way. Most sessions are at the regular times (' + r.schedule + '). '
+				+ (list.length === 1 ? 'One session is' : 'These sessions are') + ' at a different time that week because of my schedule or a holiday:\n\n' + list.join('\n')
+				+ '\n\nIf a new time doesn\'t work, just reply and we\'ll find another.\n\nLakshya' });
+	}
 }
 
 /* -------------------------------------------------------------------- storage (a Google Sheet) */
@@ -570,10 +633,10 @@ function updateRow_(id, patch) {
 	}
 }
 function publicBooking_(r) {
-	var plan = Core.buildPlan(JSON.parse(r.planInput));
+	var plan = planOf_(r);
 	return {
 		studentName: r.studentName, parentEmail: r.parentEmail, schedule: r.schedule, meetLink: r.meetLink,
-		firstClass: Core.sessionLabel(plan.sessions[0].ms, r.familyTz), classes: plan.hours, priceText: r.priceText,
+		firstClass: Core.sessionLabel(plan.sessions[0].ms, r.familyTz, plan.sessions[0].dur), hours: plan.hours, priceText: r.priceText,
 		monthly: !!r.subscription, status: r.status, subject: r.subject
 	};
 }
@@ -624,8 +687,9 @@ function checkSetup() {
 	var res = Calendar.Freebusy.query({ timeMin: new Date(now).toISOString(), timeMax: new Date(now + 14 * DAY_MS).toISOString(), items: ids.map(function (id) { return { id: id }; }) });
 	Object.keys(res.calendars).forEach(function (k) {
 		var c = res.calendars[k];
-		console.log('Calendar ' + k + ': ' + (c.errors && c.errors.length ? 'NOT visible (' + c.errors[0].reason + '). Share free/busy with this account to include it.' : 'visible, ' + (c.busy || []).length + ' busy blocks in the next 2 weeks'));
+		console.log('Calendar ' + k + ': ' + (c.errors && c.errors.length ? 'NOT visible (' + c.errors[0].reason + '). Share free/busy with this account to include it.' + (CONFIG.FALLBACK_BUSY[k] ? ' Using its saved weekly class times meanwhile.' : '') : 'visible, ' + (c.busy || []).length + ' busy blocks in the next 2 weeks'));
 	});
+	sheet_().getRange(1, 1, 1, COLS.length).setValues([COLS]);
 	console.log('Sheet: https://docs.google.com/spreadsheets/d/' + prop_('SHEET_ID'));
 	console.log('Triggers: ' + ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', '));
 }

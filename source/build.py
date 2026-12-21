@@ -22,14 +22,14 @@ FAQ_ONLINE = ("How do online sessions work?",
 FAQ_CONSULT = ("What happens in the free consultation?",
                "It's a 30-minute call where we talk about your student's goals, current scores or grades, and schedule. There's no obligation to sign up.")
 FAQ_COST = ("How much does tutoring cost?",
-            "Plans start at $71 per hour. The rate depends on how many sessions you book each month and whether you pay monthly or upfront. Use the cost calculator above for an estimate.")
+            "Plans start at $71 per hour. The rate depends on how many hours you book each month and whether you pay monthly or upfront. Use the cost calculator above for an estimate.")
 def faq_enroll(depth):
     return ("Can I sign up online?",
-            f"Yes. <a href=\"{rel(depth)}enroll/\">Enroll online</a> in about five minutes: tell me about your student, mark the times that work, and I'll find the best weekly schedule. Then you sign the agreement and pay securely through Stripe. If you'd rather talk first, book a free consultation.")
+            f"Yes. <a href=\"{rel(depth)}enroll/\">Enroll online</a> in about five minutes: tell me about your student, choose hours per week, and mark the times that work. I'll plan the best schedule around my calendar. Then you sign the agreement and pay securely through Stripe. If you'd rather talk first, book a free consultation.")
 
 
 FAQ_LENGTH = ("How long are sessions?",
-              "Each session is one hour. Most students meet one to three times a week.")
+              "Sessions run 1 to 2 hours. Most students do 1 to 3 hours a week, split into sessions that fit both our schedules.")
 
 
 def rel(depth):
@@ -125,9 +125,9 @@ def calc_html(p):
 <div class="lcc-block"><label class="lcc-lbl" for="lcc-test">{label}</label><select id="lcc-test"></select></div>
 <span class="lcc-lbl">Plan</span>
 <div class="lcc-tiers" role="radiogroup" aria-label="Tutoring plan">
-<div class="lcc-opt lcc-tier" role="radio" tabindex="0" aria-checked="false" data-i="0"><p class="lcc-tn">Starter</p><p class="lcc-tc">1 class a week</p><p class="lcc-tp">$85/hr</p></div>
-<div class="lcc-opt lcc-tier on" role="radio" tabindex="0" aria-checked="true" data-i="1"><span class="lcc-badge">Most popular</span><p class="lcc-tn">Standard</p><p class="lcc-tc">2 classes a week</p><p class="lcc-tp">$80/hr</p></div>
-<div class="lcc-opt lcc-tier" role="radio" tabindex="0" aria-checked="false" data-i="2"><p class="lcc-tn">Intensive</p><p class="lcc-tc">3 classes a week</p><p class="lcc-tp">$75/hr</p></div>
+<div class="lcc-opt lcc-tier" role="radio" tabindex="0" aria-checked="false" data-i="0"><p class="lcc-tn">Starter</p><p class="lcc-tc">1 hour a week</p><p class="lcc-tp">$85/hr</p></div>
+<div class="lcc-opt lcc-tier on" role="radio" tabindex="0" aria-checked="true" data-i="1"><span class="lcc-badge">Most popular</span><p class="lcc-tn">Standard</p><p class="lcc-tc">2 hours a week</p><p class="lcc-tp">$80/hr</p></div>
+<div class="lcc-opt lcc-tier" role="radio" tabindex="0" aria-checked="false" data-i="2"><p class="lcc-tn">Intensive</p><p class="lcc-tc">3 hours a week</p><p class="lcc-tp">$75/hr</p></div>
 </div>
 <div class="lcc-block"><span class="lcc-lbl">How to pay</span>
 <div class="lcc-pay" role="radiogroup" aria-label="Payment plan">
@@ -162,6 +162,12 @@ def page_html(p):
     key = p["key"]
     cal_url = CAL + "?utm_source=website&utm_content=" + key
     parts = [head(p, depth), f'<body data-page="{key}">', '<div class="site-wrapper"><main class="site-main"><div class="inner">']
+    # Top bar on every page: the Enroll pill is always visible; consult and price buttons join it after
+    # the visitor scrolls past the calendar and the calculator on pages that have them.
+    here = key == "enroll"
+    pill = (f'<a class="lcn-enroll{" here" if here else ""}" href="{r}enroll/"' + (' aria-current="page"' if here else '') + '><span class="l">Enroll now</span><span class="s">Enroll</span></a>') if ENROLL_LIVE else ''
+    extra = '' if p.get("simple") else '<button type="button" class="lcn-sec" data-go="calc" tabindex="-1"><span class="l">Estimate your cost</span><span class="s">Prices</span></button><button type="button" class="lcn-pri" data-go="book" tabindex="-1"><span class="l">Book a free consultation</span><span class="s">Free consult</span></button>'
+    parts.insert(2, f"""<div id="lcnav" class="show{' simple' if p.get('simple') else ''}" role="navigation" aria-label="Quick links"><div class="lcn-in"><a class="lcn-brand" href="{r or './'}">Lakshya Chauhan Tutoring</a>{extra}{pill}</div></div>""")
     parts.append(subnav(key, depth))
     if p.get("simple"):
         parts.append(p["body"])
@@ -171,7 +177,7 @@ def page_html(p):
         parts.append(f'<p class="t">{p["now"]}</p>')
         parts.append(f'<div class="embed" id="book"><div class="calendly-inline-widget" data-url="{cal_url}" data-resize="true"></div>\n{calc_html(p)}</div>')
         q = {"sat": "?subject=sat", "act": "?subject=act", "math": "?subject=math"}.get(key, "")
-        if ENROLL_LIVE: parts.append(f'<div class="cta-enroll"><p><strong>Ready to start?</strong> Enroll online in about five minutes. I\'ll match you to the best weekly times.</p><a class="btn" href="{r}enroll/{q}">Enroll online</a></div>')
+        if ENROLL_LIVE: parts.append(f'<div class="cta-enroll"><p><strong>Ready to start?</strong> Enroll online in about five minutes. I\'ll plan the best weekly times around both our schedules.</p><a class="btn" href="{r}enroll/{q}">Enroll online</a></div>')
         parts.append(f'<div class="cols me"><div><span class="photo"><img src="{r}assets/lakshya.jpg" width="381" height="381" alt="Lakshya Chauhan"></span></div><div>{email_btn()}</div></div>')
         parts.append(p["body"])
         parts.append(blocks("Frequently asked questions", p["faq"]))
@@ -187,7 +193,6 @@ def page_html(p):
     parts.append('<footer class="t foot">' + '<span class="sep">·</span>'.join(links) + "</footer>")
     parts.append("</div></main></div>")
     if not p.get("simple"):
-        parts.append(f"""<div id="lcnav" role="navigation" aria-label="Quick links" aria-hidden="true"><div class="lcn-in"><a class="lcn-brand" href="{r or './'}" tabindex="-1">Lakshya Chauhan Tutoring</a><button type="button" class="lcn-sec" data-go="calc" tabindex="-1"><span class="l">Estimate your cost</span><span class="s">See prices</span></button><button type="button" class="lcn-pri" data-go="book" tabindex="-1"><span class="l">Book a free consultation</span><span class="s">Book free consult</span></button></div></div>""")
         parts.append('<script src="https://assets.calendly.com/assets/external/widget.js" async></script>')
     if not p.get("simple"):
         parts.append(f'<script src="{r}assets/core.js" defer></script>')
@@ -251,7 +256,7 @@ home = dict(
 # ================================================================ SAT
 sat_faq = [
     ("When should my student start SAT prep?", "Ideally two to three months before test day. That leaves time to take a practice test, work on the weak spots, and take another practice test before the real one."),
-    ("How many sessions will we need?", "It depends on the starting score, the goal, and how much time is left before the test. Most students meet one to three times a week. We'll set a plan together in the free consultation."),
+    ("How many sessions will we need?", "It depends on the starting score, the goal, and how much time is left before the test. Most students do 1 to 3 hours a week. We'll set a plan together in the free consultation."),
     ("Can you guarantee a score?", "No honest tutor can promise a specific score. What I can promise is a plan built around your student's own practice-test results, focused practice between sessions, and an honest read on progress along the way."),
     ("Do you also prep for the ACT?", "Yes. If your student hasn't picked a test yet, we can talk through the SAT and ACT in the consultation. <a href=\"../act-prep/\">More about ACT prep</a>"),
     FAQ_ONLINE, FAQ_COST,
@@ -396,7 +401,7 @@ enroll = dict(
     desc="Sign up for 1-on-1 online SAT prep, ACT prep, or math tutoring in about five minutes. Get matched to the best weekly times, sign the agreement, and pay securely.",
     schema={"@context": "https://schema.org", "@type": "WebPage", "name": "Enroll online", "url": BASE + "/enroll/"},
     body=f"""<h1 class="t headline"><strong>Enroll Online</strong></h1>
-<p class="t">Set up 1-on-1 tutoring in about five minutes. Tell me about your student, choose how often to meet, and mark the times that work. I'll find the best weekly schedule, then you sign the agreement and pay securely through Stripe. Prefer to talk first? <a href="../#book" class="inl">Book a free consultation</a>.</p>
+<p class="t">Set up 1-on-1 tutoring in about five minutes. Tell me about your student, choose how many hours a week, and mark the times that work. I'll plan the best weekly schedule around my calendar, then you sign the agreement and pay securely through Stripe. Prefer to talk first? <a href="../#book" class="inl">Book a free consultation</a>.</p>
 <div id="enroll" data-api="{ENROLL_API}" aria-live="polite"><noscript><p>Online enrollment needs JavaScript. Please <a href="mailto:{EMAIL}">email me</a> instead.</p></noscript></div>""",
 )
 

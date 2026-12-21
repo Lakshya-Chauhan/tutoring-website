@@ -41,12 +41,12 @@
 	var TIERS = [{ n: 'Starter', c: 4, r: 85 }, { n: 'Standard', c: 8, r: 80 }, { n: 'Intensive', c: 12, r: 75 }];
 	var FLOOR = 70, UPFRONT_OFF = 5;
 	var TESTS = [
-		{ l: 'February 2027 ACT', y: 2027, m: 1, k: 'act' },
-		{ l: 'March 2027 SAT', y: 2027, m: 2, k: 'sat' },
-		{ l: 'April 2027 ACT', y: 2027, m: 3, k: 'act' },
-		{ l: 'May 2027 SAT', y: 2027, m: 4, k: 'sat' },
-		{ l: 'June 2027 SAT', y: 2027, m: 5, k: 'sat' },
-		{ l: 'June 2027 ACT', y: 2027, m: 5, k: 'act' }
+		{ l: 'February 2027 ACT', y: 2027, m: 1, k: 'act', id: 'act-2027-02' },
+		{ l: 'March 2027 SAT', y: 2027, m: 2, k: 'sat', id: 'sat-2027-03' },
+		{ l: 'April 2027 ACT', y: 2027, m: 3, k: 'act', id: 'act-2027-04' },
+		{ l: 'May 2027 SAT', y: 2027, m: 4, k: 'sat', id: 'sat-2027-05' },
+		{ l: 'June 2027 SAT', y: 2027, m: 5, k: 'sat', id: 'sat-2027-06' },
+		{ l: 'June 2027 ACT', y: 2027, m: 5, k: 'act', id: 'act-2027-06' }
 	];
 	var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -67,7 +67,7 @@
 	} else {
 		TESTS.forEach(function (t) {
 			var months = t.y * 12 + t.m - nowIdx;
-			if (months > 0 && (testKind === 'all' || t.k === testKind)) options.push({ l: t.l, months: months });
+			if (months > 0 && (testKind === 'all' || t.k === testKind)) options.push({ l: t.l, months: months, id: t.id, k: t.k });
 		});
 	}
 	options.forEach(function (o, i) { var op = document.createElement('option'); op.value = String(i); op.textContent = o.l; sel.appendChild(op); });
@@ -97,7 +97,16 @@
 	function card(k, v, s) {
 		return '<div class="lcc-card"><p class="lcc-k">' + k + '</p><p class="lcc-v">' + v + '</p>' + (s ? '<p class="lcc-s">' + s + '</p>' : '') + '</div>';
 	}
+	function enrollLink() {
+		// "Enroll in this plan" carries the calculator's choices to the enroll page
+		var a = root.querySelector('#lcc-enroll');
+		if (!a || !options.length) return;
+		var o = options[+sel.value], q = mode === 'months' ? 'subject=math&months=' + o.months : 'subject=' + o.k + '&test=' + o.id;
+		q += '&perWeek=' + (tier + 1) + (plan === 'up' ? '&pay=upfront' : '');
+		a.href = a.getAttribute('href').split('?')[0] + '?' + q;
+	}
 	function render() {
+		enrollLink();
 		var cards = root.querySelector('#lcc-cards'), sum = root.querySelector('#lcc-sum'), upSub = root.querySelector('#lcc-upsub');
 		if (!options.length) { cards.innerHTML = ''; sum.textContent = 'Email me for upcoming test dates.'; return; }
 		var months = options[+sel.value].months, T = TIERS[tier];

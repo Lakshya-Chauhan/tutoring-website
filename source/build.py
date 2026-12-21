@@ -7,11 +7,14 @@ BASE = "https://lakshyachauhantutoring.com"
 EMAIL = "lakshya@lakshyachauhantutoring.com"
 CAL = "https://calendly.com/lakshya-lakshyachauhantutoring/30min"
 OUT = os.path.join(os.path.dirname(__file__), "..", "docs")
-TODAY = "2026-12-19"
+TODAY = "2026-12-21"
+# The enrollment back office (Google Apps Script web app URL). Set in enroll_api.txt or the ENROLL_API env var.
+ENROLL_LIVE = os.environ.get("ENROLL_LIVE", "1") != "0"
+ENROLL_API = os.environ.get("ENROLL_API") or (open(os.path.join(os.path.dirname(__file__), "enroll_api.txt")).read().strip() if os.path.exists(os.path.join(os.path.dirname(__file__), "enroll_api.txt")) else "")
 
 ENVELOPE = ('<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M37.5,12.6l-17.5,11.9L2.5,12.6c-.2-.1-.3-.2-.5-.2v-2.7c0-.8.6-1.4,1.4-1.4h33.1c.8,0,1.4.6,1.4,1.4v2.7c-.2,0-.4,0-.5.2ZM19.5,26.3c.2.1.3.2.5.2s.4,0,.5-.2l17.5-11.9v16.9c0,.8-.6,1.4-1.4,1.4H3.4c-.8,0-1.4-.6-1.4-1.4V14.4l17.5,11.9Z"/></svg>')
 
-PAGES_NAV = [("sat", "sat-prep/", "SAT Prep"), ("act", "act-prep/", "ACT Prep"), ("math", "math-tutoring/", "Math Tutoring")]
+PAGES_NAV = [("sat", "sat-prep/", "SAT Prep"), ("act", "act-prep/", "ACT Prep"), ("math", "math-tutoring/", "Math Tutoring")] + ([("enroll", "enroll/", "Enroll")] if ENROLL_LIVE else [])
 
 # ---------------------------------------------------------------- shared FAQ answers
 FAQ_ONLINE = ("How do online sessions work?",
@@ -20,6 +23,11 @@ FAQ_CONSULT = ("What happens in the free consultation?",
                "It's a 30-minute call where we talk about your student's goals, current scores or grades, and schedule. There's no obligation to sign up.")
 FAQ_COST = ("How much does tutoring cost?",
             "Plans start at $71 per hour. The rate depends on how many sessions you book each month and whether you pay monthly or upfront. Use the cost calculator above for an estimate.")
+def faq_enroll(depth):
+    return ("Can I sign up online?",
+            f"Yes. <a href=\"{rel(depth)}enroll/\">Enroll online</a> in about five minutes: tell me about your student, mark the times that work, and I'll find the best weekly schedule. Then you sign the agreement and pay securely through Stripe. If you'd rather talk first, book a free consultation.")
+
+
 FAQ_LENGTH = ("How long are sessions?",
               "Each session is one hour. Most students meet one to three times a week.")
 
@@ -128,6 +136,7 @@ def calc_html(p):
 </div></div>
 <p class="lcc-sum" id="lcc-sum"></p>
 <div class="lcc-cards" id="lcc-cards"></div>
+{'<p class="lcc-go"><a id="lcc-enroll" href="' + rel(p["path"].count("/")) + 'enroll/">Enroll in this plan</a></p>' if ENROLL_LIVE else ''}
 </div>"""
 
 
@@ -160,7 +169,9 @@ def page_html(p):
         parts.append(f'<h1 class="t headline"><strong>{p["h1"]}</strong></h1>')
         parts.append(f'<div class="cols price"><div><p class="t">{p["lead"]}</p></div><div><p class="t big"><em><strong>$71 per hour</strong></em></p></div></div>')
         parts.append(f'<p class="t">{p["now"]}</p>')
-        parts.append(f'<div class="embed"><div class="calendly-inline-widget" data-url="{cal_url}" data-resize="true"></div>\n{calc_html(p)}</div>')
+        parts.append(f'<div class="embed" id="book"><div class="calendly-inline-widget" data-url="{cal_url}" data-resize="true"></div>\n{calc_html(p)}</div>')
+        q = {"sat": "?subject=sat", "act": "?subject=act", "math": "?subject=math"}.get(key, "")
+        if ENROLL_LIVE: parts.append(f'<div class="cta-enroll"><p><strong>Ready to start?</strong> Enroll online in about five minutes. I\'ll match you to the best weekly times.</p><a class="btn" href="{r}enroll/{q}">Enroll online</a></div>')
         parts.append(f'<div class="cols me"><div><span class="photo"><img src="{r}assets/lakshya.jpg" width="381" height="381" alt="Lakshya Chauhan"></span></div><div>{email_btn()}</div></div>')
         parts.append(p["body"])
         parts.append(blocks("Frequently asked questions", p["faq"]))
@@ -179,6 +190,8 @@ def page_html(p):
         parts.append(f"""<div id="lcnav" role="navigation" aria-label="Quick links" aria-hidden="true"><div class="lcn-in"><a class="lcn-brand" href="{r or './'}" tabindex="-1">Lakshya Chauhan Tutoring</a><button type="button" class="lcn-sec" data-go="calc" tabindex="-1"><span class="l">Estimate your cost</span><span class="s">See prices</span></button><button type="button" class="lcn-pri" data-go="book" tabindex="-1"><span class="l">Book a free consultation</span><span class="s">Book free consult</span></button></div></div>""")
         parts.append('<script src="https://assets.calendly.com/assets/external/widget.js" async></script>')
     parts.append(f'<script src="{r}assets/site.js" defer></script>')
+    for js in p.get("scripts", []):
+        parts.append(f'<script src="{r}assets/{js}" defer></script>')
     parts.append("</body>\n</html>\n")
     return "\n".join(parts)
 
@@ -203,7 +216,7 @@ ROSTER = ("Every lesson is one-on-one and built around your student: their score
           "practice between sessions.")
 
 # ================================================================ HOME
-home_faq = [FAQ_ONLINE, FAQ_CONSULT, FAQ_COST, FAQ_LENGTH,
+home_faq = [FAQ_ONLINE, FAQ_CONSULT, FAQ_COST, FAQ_LENGTH] + ([faq_enroll(0)] if ENROLL_LIVE else []) + [
             ("When should we start?", "For the SAT or ACT, ideally two to three months before test day. For math, any time during the school year works.")]
 home = dict(
     key="home", path="",
@@ -240,7 +253,7 @@ sat_faq = [
     ("Can you guarantee a score?", "No honest tutor can promise a specific score. What I can promise is a plan built around your student's own practice-test results, focused practice between sessions, and an honest read on progress along the way."),
     ("Do you also prep for the ACT?", "Yes. If your student hasn't picked a test yet, we can talk through the SAT and ACT in the consultation. <a href=\"../act-prep/\">More about ACT prep</a>"),
     FAQ_ONLINE, FAQ_COST,
-]
+] + ([faq_enroll(1)] if ENROLL_LIVE else [])
 sat = dict(
     key="sat", path="sat-prep/",
     title="Online SAT Prep & SAT Tutoring, 1-on-1 | Lakshya Chauhan Tutoring",
@@ -280,7 +293,7 @@ act_faq = [
     ("When should my student start ACT prep?", "Ideally two to three months before test day. That leaves time for a practice test, focused work on weak spots, and another practice test before the real one."),
     ("Can you guarantee a score?", "No honest tutor can promise a specific score. What I can promise is a plan built around your student's own practice-test results, focused practice between sessions, and an honest read on progress along the way."),
     FAQ_ONLINE, FAQ_COST,
-]
+] + ([faq_enroll(1)] if ENROLL_LIVE else [])
 act = dict(
     key="act", path="act-prep/",
     title="Online ACT Prep & ACT Tutoring, 1-on-1 | Lakshya Chauhan Tutoring",
@@ -320,7 +333,7 @@ math_faq = [
     ("Do you tutor Calculus?", "Right now I tutor through Precalculus."),
     ("When should we start?", "Any time during the school year works. Starting a few weeks before a big test or the end of a grading period gives the most room to help."),
     FAQ_ONLINE, FAQ_COST,
-]
+] + ([faq_enroll(1)] if ENROLL_LIVE else [])
 math_ = dict(
     key="math", path="math-tutoring/",
     title="Online Math Tutor: Pre-Algebra to Precalculus, 1-on-1 | Lakshya Chauhan Tutoring",
@@ -360,10 +373,11 @@ privacy = dict(
     desc="How Lakshya Chauhan Tutoring collects and uses information when you visit the site or book a session.",
     schema={"@context": "https://schema.org", "@type": "WebPage", "name": "Privacy Policy", "url": BASE + "/privacy/"},
     body=f"""<h1 class="t"><strong>Privacy Policy</strong></h1>
-<p class="t">Last updated: December 19, 2026</p>
+<p class="t">Last updated: December 21, 2026</p>
 <div class="t">
 <div class="p"><p>This website is run by Lakshya Chauhan (Lakshya Chauhan Tutoring). This policy explains what information is collected when you visit the site or book a session, and how it is used.</p></div>
 <div class="p"><h2><strong>Information you give me</strong></h2><p>When you book a consultation through Calendly or email me, I receive the details you provide, such as your name, email address, phone number, and notes about your student's goals. Payments are processed by Stripe. I don't see or store your full card details.</p></div>
+<div class="p"><h2><strong>Online enrollment</strong></h2><p>When you enroll online, I collect the student's name, grade, goals, and scores you enter; the parent or guardian's name, email, and phone; your student's email if you add it; the times that work for you; and your typed signature on the tutoring agreement. This is stored in my Google account to schedule classes and keep a record of the agreement. Payments are handled by Stripe, and I never see your full card number.</p></div>
 <div class="p"><h2><strong>Information collected automatically</strong></h2><p>This site uses Google Analytics and Google Ads. They use cookies to measure visits and ad performance, such as which pages are viewed and whether a consultation was booked. To measure ads, contact details from bookings may be shared with Google in a hashed (scrambled) form. You can opt out of Google Analytics with the <a href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</a> and manage ad personalization in <a href="https://adssettings.google.com">Google's ad settings</a>.</p></div>
 <div class="p"><h2><strong>How information is used</strong></h2><p>To schedule and run sessions, communicate with you about tutoring, send invoices, and improve this site and its ads. I don't sell your personal information.</p></div>
 <div class="p"><h2><strong>Sharing</strong></h2><p>Information is shared only with the services that run this business: my website host, Calendly (scheduling), Google (analytics, ads, email, and Google Meet), and Stripe (payments), or when required by law.</p></div>
@@ -373,7 +387,18 @@ privacy = dict(
 </div>""",
 )
 
-PAGES = [home, sat, act, math_, privacy]
+# ================================================================ ENROLL
+enroll = dict(
+    key="enroll", path="enroll/", simple=True, scripts=["core.js", "enroll.js"], noindex=not ENROLL_LIVE,
+    title="Enroll Online: 1-on-1 SAT, ACT & Math Tutoring | Lakshya Chauhan Tutoring",
+    desc="Sign up for 1-on-1 online SAT prep, ACT prep, or math tutoring in about five minutes. Get matched to the best weekly times, sign the agreement, and pay securely.",
+    schema={"@context": "https://schema.org", "@type": "WebPage", "name": "Enroll online", "url": BASE + "/enroll/"},
+    body=f"""<h1 class="t headline"><strong>Enroll Online</strong></h1>
+<p class="t">Set up 1-on-1 tutoring in about five minutes. Tell me about your student, choose how often to meet, and mark the times that work. I'll find the best weekly schedule, then you sign the agreement and pay securely through Stripe. Prefer to talk first? <a href="../#book" class="inl">Book a free consultation</a>.</p>
+<div id="enroll" data-api="{ENROLL_API}" aria-live="polite"><noscript><p>Online enrollment needs JavaScript. Please <a href="mailto:{EMAIL}">email me</a> instead.</p></noscript></div>""",
+)
+
+PAGES = [home, sat, act, math_, enroll, privacy]
 
 
 def build():
@@ -381,6 +406,9 @@ def build():
     here = os.path.dirname(__file__)
     shutil.copy(os.path.join(here, "site.css"), os.path.join(OUT, "assets", "site.css"))
     shutil.copy(os.path.join(here, "site.js"), os.path.join(OUT, "assets", "site.js"))
+    for js in ("core.js", "enroll.js"):
+        shutil.copy(os.path.join(here, js), os.path.join(OUT, "assets", js))
+    build_backend(here)
     for p in PAGES:
         d = os.path.join(OUT, p["path"])
         os.makedirs(d, exist_ok=True)
@@ -399,10 +427,37 @@ def build():
         f.write(html)
     with open(os.path.join(OUT, "robots.txt"), "w") as f:
         f.write(f"User-agent: *\nAllow: /\n\nSitemap: {BASE}/sitemap.xml\n")
-    urls = "".join(f"  <url><loc>{BASE}/{p['path']}</loc><lastmod>{TODAY}</lastmod></url>\n" for p in PAGES)
+    urls = "".join(f"  <url><loc>{BASE}/{p['path']}</loc><lastmod>{TODAY}</lastmod></url>\n" for p in PAGES if not p.get("noindex"))
     with open(os.path.join(OUT, "sitemap.xml"), "w") as f:
         f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
     print("built", OUT)
+
+
+def build_backend(here):
+    """Writes the Google Apps Script project (Code.gs + manifest) to ../backend."""
+    out = os.path.join(here, "..", "backend")
+    os.makedirs(out, exist_ok=True)
+    core = open(os.path.join(here, "core.js")).read()
+    server = open(os.path.join(here, "server.js")).read()
+    with open(os.path.join(out, "Code.gs"), "w") as f:
+        f.write("/* Generated by source/build.py from core.js + server.js. Edit those, not this file. */\n\n" + core + "\n\n" + server)
+    manifest = {
+        "timeZone": "America/Los_Angeles",
+        "dependencies": {"enabledAdvancedServices": [{"userSymbol": "Calendar", "serviceId": "calendar", "version": "v3"}]},
+        "exceptionLogging": "STACKDRIVER",
+        "runtimeVersion": "V8",
+        "webapp": {"executeAs": "USER_DEPLOYING", "access": "ANYONE_ANONYMOUS"},
+        "oauthScopes": [
+            "https://www.googleapis.com/auth/calendar",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive",
+            "https://www.googleapis.com/auth/script.external_request",
+            "https://www.googleapis.com/auth/script.send_mail",
+            "https://www.googleapis.com/auth/script.scriptapp",
+        ],
+    }
+    with open(os.path.join(out, "appsscript.json"), "w") as f:
+        json.dump(manifest, f, indent=2)
 
 
 if __name__ == "__main__":

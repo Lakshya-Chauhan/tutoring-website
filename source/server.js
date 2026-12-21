@@ -576,6 +576,21 @@ function publicBooking_(r) {
 	};
 }
 
+/* -------------------------------------------------------------------- clean up test enrollments (run from the editor) */
+function deleteTestEnrollments() {
+	// Removes every enrollment whose notes mention "test enrollment": its calendar events, its Stripe
+	// subscription, and its hold on your times. The sheet row stays, marked TEST_DELETED.
+	readRows_().forEach(function (r) {
+		if (!/test enrollment/i.test(r.notes || '') || r.status === 'TEST_DELETED') return;
+		var cal = calendarId_(), removed = 0;
+		var res = Calendar.Events.list(cal, { privateExtendedProperty: 'enrollment=' + r.id, maxResults: 250 });
+		(res.items || []).forEach(function (ev) { Calendar.Events.remove(cal, ev.id, { sendUpdates: 'none' }); removed++; });
+		if (r.subscription) { try { stripe_('delete', 'subscriptions/' + r.subscription); } catch (e) { console.log('Stripe: ' + e.message); } }
+		updateRow_(r.id, { status: 'TEST_DELETED' });
+		console.log('Deleted test enrollment ' + r.id + ' (' + r.studentName + '): ' + removed + ' event series' + (r.subscription ? ', subscription ' + r.subscription + ' cancelled' : ''));
+	});
+}
+
 /* -------------------------------------------------------------------- one-time setup (run from the editor) */
 function setup() {
 	var props = PropertiesService.getScriptProperties();

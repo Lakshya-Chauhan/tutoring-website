@@ -623,7 +623,9 @@ function doPost(e) {
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function fail_(err) {
 	console.error(err && err.stack || err);
-	return { ok: false, error: (err && err.userMessage) || 'Something went wrong on our end. Please try again, or email ' + CONFIG.NOTIFY + '.' };
+	var out = { ok: false, error: (err && err.userMessage) || 'Something went wrong on our end. Please try again, or email ' + CONFIG.NOTIFY + '.' };
+	if (/^(sk|rk)_test_/.test(stripeKey_())) out.debug = String(err && err.message || err);   // test mode only
+	return out;
 }
 function userError_(msg, code) { var e = new Error(msg); e.userMessage = msg; e.code = code; return e; }
 

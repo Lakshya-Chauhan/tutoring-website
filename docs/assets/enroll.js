@@ -72,10 +72,11 @@
 		if (S.payment === 'upfront') return { now: p.upfront.total, text: C.money(p.upfront.total) + ' today, paid in full for ' + p.hours + ' classes.' };
 		if (m.mode === 'payment') return { now: m.total, text: C.money(m.total) + ' today for ' + p.hours + ' classes.' };
 		var now = (m.chargeNow ? m.fee : 0) + (m.leadAmount || 0);
-		var text = (now ? C.money(now) : '$0') + ' today. ';
-		if (!m.chargeNow) text += 'Then ' + C.money(m.fee) + ' a month, first charged ' + C.longDate(m.firstChargeDate) + ', the day before classes start.';
+		var text = (now ? C.money(now) : '$0') + ' today' + (m.leadAmount ? ' for ' + (m.leadSessions === 1 ? 'the first class' : 'the first ' + m.leadSessions + ' classes') : '') + '. ';
+		if (p.kind === 'test') text += 'Then ' + C.money(m.fee) + ' on ' + m.chargeDates.map(C.monthDay).join(' and ').replace(/ and (?=.* and )/g, ', ') + '. Charges stop on test day. Total: ' + C.money(m.total) + '.';
+		else if (!m.chargeNow) text += 'Then ' + C.money(m.fee) + ' a month, first charged ' + C.longDate(m.firstChargeDate) + ', the day before classes start.';
 		else text += 'Then ' + C.money(m.fee) + ' on the same date each month.';
-		if (p.kind === 'test') text += ' Charges stop on test day. Total: ' + C.money(m.total) + '.';
+		if (p.kind === 'test') { /* total already shown */ }
 		else if (p.kind === 'months') text += ' Total: ' + C.money(m.total) + ' over ' + p.periods + ' months.';
 		return { now: now, text: text };
 	}
@@ -298,7 +299,7 @@
 				busy = false;
 				if (r.code === 'AGREEMENT_CHANGED') { S.agreementOverride = r.agreementHtml; S.agreeTerms = false; err = r.error; render(); return; }
 				if (r.code === 'TAKEN' || r.code === 'STALE') { err = r.error; S.step = 4; findOptions(); return; }
-				err = r.error || 'Something went wrong.'; render();
+				err = (r.error || 'Something went wrong.') + (r.debug ? ' (Test mode detail: ' + r.debug + ')' : ''); render();
 			}).catch(function () { busy = false; err = 'Couldn\'t reach the server. Check your connection and try again.'; render(); });
 	}
 

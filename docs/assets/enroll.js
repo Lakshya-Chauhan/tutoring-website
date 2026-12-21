@@ -55,30 +55,31 @@
 			+ '<button type="button" class="en-btn" data-act="next"' + (nextDisabled ? ' disabled' : '') + '>' + nextLabel + '</button></div>';
 	}
 	function planSummary(p) {
-		if (p.kind === 'test') return p.hours + ' classes, ' + C.shortDate(p.firstDate) + ' to ' + C.shortDate(p.lastDate) + ' (test day ' + C.monthDay(p.testDate) + ')';
+		if (p.kind === 'test') return p.hours + ' classes, ' + C.shortDate(p.firstDate) + ' to ' + C.shortDate(p.lastDate) + ' (test day ' + C.monthDay(p.testDate) + '): ' + p.monthly.months.map(function (x) { return x.classes; }).join(' + ') + ' by month';
 		if (p.kind === 'months') return p.hours + ' classes over ' + p.periods + (p.periods === 1 ? ' month' : ' months') + ', starting ' + C.shortDate(p.firstDate);
 		return (4 * p.perWeek) + ' classes a month, starting ' + C.shortDate(p.firstDate) + ', month to month';
 	}
+	function laterCharges(p) {
+		var m = p.monthly;
+		if (p.kind === 'ongoing') return C.money(m.fee) + ' the day before each new month';
+		return m.months.slice(1).map(function (x) {
+			return C.money(x.amount) + ' on ' + C.monthDay(x.chargeDate) + (x.full ? '' : ' (' + x.classes + (x.classes === 1 ? ' class' : ' classes') + ' before test day)');
+		}).join(', ');
+	}
 	function monthlyText(p) {
 		var m = p.monthly;
-		if (m.mode === 'payment') return C.money(m.total) + ' once, today';
-		var t = C.money(m.fee) + ' a month';
-		if (p.kind === 'test') t += ', charged ' + m.chargeDates.map(C.monthDay).join(', ') + (m.leadAmount ? ', plus ' + C.money(m.leadAmount) + ' today for ' + (m.leadSessions === 1 ? 'the first class' : 'the first ' + m.leadSessions + ' classes') : '');
-		else t += ', first charged ' + (m.chargeNow ? 'today' : C.monthDay(m.firstChargeDate)) + (p.kind === 'months' ? ' for ' + p.periods + ' months' : ', cancel with 14 days\' notice');
-		return t;
+		if (!m.recurring) return C.money(m.total) + ' today for all ' + p.hours + ' classes';
+		return C.money(m.dueNow) + ' today for month 1, then ' + laterCharges(p) + (m.total ? '. Total ' + C.money(m.total) : '. Cancel with 14 days\' notice');
 	}
 	function dueToday(p) {
-		var m = p.monthly;
-		if (S.payment === 'upfront') return { now: p.upfront.total, text: C.money(p.upfront.total) + ' today, paid in full for ' + p.hours + ' classes.' };
-		if (m.mode === 'payment') return { now: m.total, text: C.money(m.total) + ' today for ' + p.hours + ' classes.' };
-		var now = (m.chargeNow ? m.fee : 0) + (m.leadAmount || 0);
-		var text = (now ? C.money(now) : '$0') + ' today' + (m.leadAmount ? ' for ' + (m.leadSessions === 1 ? 'the first class' : 'the first ' + m.leadSessions + ' classes') : '') + '. ';
-		if (p.kind === 'test') text += 'Then ' + C.money(m.fee) + ' on ' + m.chargeDates.map(C.monthDay).join(' and ').replace(/ and (?=.* and )/g, ', ') + '. Charges stop on test day. Total: ' + C.money(m.total) + '.';
-		else if (!m.chargeNow) text += 'Then ' + C.money(m.fee) + ' a month, first charged ' + C.longDate(m.firstChargeDate) + ', the day before classes start.';
-		else text += 'Then ' + C.money(m.fee) + ' on the same date each month.';
-		if (p.kind === 'test') { /* total already shown */ }
+		var m = p.monthly, first = m.months[0];
+		if (S.payment === 'upfront') return { now: p.upfront.total, text: C.money(p.upfront.total) + ' today, paid in full for all ' + p.hours + ' classes.' };
+		if (!m.recurring) return { now: m.total, text: C.money(m.total) + ' today for all ' + p.hours + ' classes' + (p.testDate ? ' before test day' : '') + '.' };
+		var text = C.money(m.dueNow) + ' today for month 1 (' + first.classes + ' classes, ' + C.monthDay(first.start) + ' to ' + C.monthDay(first.end) + '). Then ' + laterCharges(p) + ', charged automatically.';
+		if (p.kind === 'test') text += ' Charges stop at test day. Total: ' + C.money(m.total) + '.';
 		else if (p.kind === 'months') text += ' Total: ' + C.money(m.total) + ' over ' + p.periods + ' months.';
-		return { now: now, text: text };
+		else text += ' Month to month; cancel with 14 days\' notice.';
+		return { now: m.dueNow, text: text };
 	}
 
 	/* -------------------------------------------------------------- render */
@@ -231,10 +232,10 @@
 		var p = chosenPlan();
 		if (S.payment === 'upfront' && !p.upfront) S.payment = 'monthly';
 		h.push('<span class="en-lbl en-gap">How would you like to pay?</span><div class="en-cards c2" role="radiogroup" aria-label="Payment">'
-			+ opt('data-pay="monthly" role="radio" aria-checked="' + (S.payment === 'monthly') + '"', '<span class="t1">' + (p.monthly.mode === 'payment' ? 'Pay as you go' : 'Pay monthly') + '</span><span class="t2">' + e(monthlyText(p)) + '</span>', S.payment === 'monthly')
+			+ opt('data-pay="monthly" role="radio" aria-checked="' + (S.payment === 'monthly') + '"', '<span class="t1">' + (p.monthly.recurring ? 'Pay monthly' : 'Pay now') + '</span><span class="t2">' + e(monthlyText(p)) + '</span>', S.payment === 'monthly')
 			+ (p.upfront
-				? opt('data-pay="upfront" role="radio" aria-checked="' + (S.payment === 'upfront') + '"', '<span class="t1">Pay upfront</span><span class="t2">' + C.money(p.upfront.total) + ' once, about $' + p.upfront.perHour + '/hr' + (p.upfront.saves ? '. Save ' + C.money(p.upfront.saves) : '') + '</span>', S.payment === 'upfront')
-				: opt('data-pay="upfront" disabled', '<span class="t1">Pay upfront</span><span class="t2">Available for plans over 8 hours</span>', false))
+				? opt('data-pay="upfront" role="radio" aria-checked="' + (S.payment === 'upfront') + '"', '<span class="t1">Pay upfront</span><span class="t2">' + C.money(p.upfront.total) + ' once for all ' + p.hours + ' classes, about $' + p.upfront.perHour + '/hr. Save ' + C.money(p.upfront.saves) + '</span>', S.payment === 'upfront')
+				: opt('data-pay="upfront" disabled', '<span class="t1">Pay upfront</span><span class="t2">' + (p.monthly.recurring ? 'Available for plans over 8 hours' : 'This plan is a single payment already') + '</span>', false))
 			+ '</div>');
 		h.push('<details class="en-dates"><summary>See all ' + p.sessions.length + ' class dates</summary><ul>' + p.sessions.map(function (s) { return '<li>' + e(C.sessionLabel(s.ms, S.familyTz)) + '</li>'; }).join('') + '</ul>'
 			+ (p.kind === 'ongoing' ? '<p class="en-note">Shown: the first month. Classes continue at the same times each month.</p>' : '') + '</details>');
@@ -291,11 +292,11 @@
 		var html = S.agreementOverride || C.agreementHtml(agreementData());
 		busy = true; render();
 		var p = chosenPlan(), due = dueToday(p);
-		track('begin_checkout', { currency: 'USD', value: due.now || p.monthly.fee, items: [{ item_name: C.subjectLabel({ subject: S.subject, course: S.course }), quantity: p.hours }] });
+		track('begin_checkout', { currency: 'USD', value: due.now, items: [{ item_name: C.subjectLabel({ subject: S.subject, course: S.course }), quantity: p.hours }] });
 		api(payload({ action: 'checkout', slots: chosen().slots, payment: S.payment, planNowMs: S.planNowMs, parentName: S.parentName, parentEmail: S.parentEmail, parentPhone: S.parentPhone,
 			studentEmail: S.studentEmail, notes: S.notes, signedName: S.signedName, isGuardian: S.isGuardian, agreeTerms: S.agreeTerms, shareResults: S.shareResults, agreementHash: C.hash(html) }))
 			.then(function (r) {
-				if (r.ok && r.url) { S.bookingId = r.bookingId; S.lastDue = due.now || p.monthly.fee; save(); window.location.href = r.url; return; }
+				if (r.ok && r.url) { S.bookingId = r.bookingId; S.lastDue = due.now; save(); window.location.href = r.url; return; }
 				busy = false;
 				if (r.code === 'AGREEMENT_CHANGED') { S.agreementOverride = r.agreementHtml; S.agreeTerms = false; err = r.error; render(); return; }
 				if (r.code === 'TAKEN' || r.code === 'STALE') { err = r.error; S.step = 4; findOptions(); return; }

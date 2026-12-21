@@ -118,7 +118,7 @@ def calc_html(p):
         attrs += ' data-default-months="%d"' % c.get("default_months", 3)
         label = "Plan length"
     else:
-        attrs += ' data-tests="%s" data-default="%s"' % (c.get("tests", "all"), c.get("default", "March 2027 SAT"))
+        attrs += ' data-tests="%s" data-default="%s"' % (c.get("tests", "all"), c.get("default", "sat-2027-03"))
         label = "Test date"
     return f"""<div id="lcc"{attrs}>
 <p class="lcc-h">Price Estimate</p>
@@ -189,6 +189,8 @@ def page_html(p):
     if not p.get("simple"):
         parts.append(f"""<div id="lcnav" role="navigation" aria-label="Quick links" aria-hidden="true"><div class="lcn-in"><a class="lcn-brand" href="{r or './'}" tabindex="-1">Lakshya Chauhan Tutoring</a><button type="button" class="lcn-sec" data-go="calc" tabindex="-1"><span class="l">Estimate your cost</span><span class="s">See prices</span></button><button type="button" class="lcn-pri" data-go="book" tabindex="-1"><span class="l">Book a free consultation</span><span class="s">Book free consult</span></button></div></div>""")
         parts.append('<script src="https://assets.calendly.com/assets/external/widget.js" async></script>')
+    if not p.get("simple"):
+        parts.append(f'<script src="{r}assets/core.js" defer></script>')
     parts.append(f'<script src="{r}assets/site.js" defer></script>')
     for js in p.get("scripts", []):
         parts.append(f'<script src="{r}assets/{js}" defer></script>')
@@ -225,7 +227,7 @@ home = dict(
     h1="1-on-1 SAT Prep, ACT Prep &amp; Math Tutoring (Online)",
     lead="Book a FREE 30-minute consultation with a 99th-percentile SAT &amp; ACT scorer. Plans from",
     now="Now preparing students for the February ACT and March SAT.",
-    calc=dict(mode="test", tests="all", default="March 2027 SAT"),
+    calc=dict(mode="test", tests="all", default="sat-2027-03"),
     faq=home_faq,
     signoff="Pick a time at the top of the page for a free 30-minute consultation, or email me with any questions. I'd love to hear from you.",
     schema=service_schema("1-on-1 online SAT prep, ACT prep and math tutoring",
@@ -261,7 +263,7 @@ sat = dict(
     h1="1-on-1 SAT Prep &amp; SAT Tutoring (Online)",
     lead="Book a FREE 30-minute SAT consultation with a 99th-percentile SAT scorer. Plans from",
     now="Now preparing students for the March SAT.",
-    calc=dict(mode="test", tests="sat", default="March 2027 SAT"),
+    calc=dict(mode="test", tests="sat", default="sat-2027-03"),
     faq=sat_faq,
     signoff="Pick a time at the top of the page for a free 30-minute SAT consultation, or email me with any questions. I'd love to hear from you.",
     schema=service_schema("1-on-1 online SAT prep and SAT tutoring",
@@ -301,7 +303,7 @@ act = dict(
     h1="1-on-1 ACT Prep &amp; ACT Tutoring (Online)",
     lead="Book a FREE 30-minute ACT consultation with a 99th-percentile ACT scorer. Plans from",
     now="Now preparing students for the February ACT.",
-    calc=dict(mode="test", tests="act", default="February 2027 ACT"),
+    calc=dict(mode="test", tests="act", default="act-2027-02"),
     faq=act_faq,
     signoff="Pick a time at the top of the page for a free 30-minute ACT consultation, or email me with any questions. I'd love to hear from you.",
     schema=service_schema("1-on-1 online ACT prep and ACT tutoring",

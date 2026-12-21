@@ -19,7 +19,8 @@
 	C.SESSION_MIN = 60;
 	C.MIN_NOTICE_DAYS = 2;
 	C.CHARGE_HOUR = 9;                             // monthly charges run at 9 AM Pacific, the day before the first class
-	C.SKIP_DATES = [];                             // no classes on these days (Pacific dates); set by the back office
+	// No classes on these days (Pacific dates): that week's class is skipped, not moved.
+	C.SKIP_DATES = ['2026-12-24', '2026-12-25', '2026-12-31', '2027-01-01', '2027-05-31', '2027-07-05'];
 	function skipped(date) { return C.SKIP_DATES.indexOf(date) >= 0; }
 
 	// Official 2027 dates (College Board and ACT). Remove past ones as they go by.
@@ -160,45 +161,40 @@
 	};
 
 	/* ------------------------------------------------------------ plans
-	   A plan is weekly slots (day + start minute, Pacific) plus billing months. Each billing month holds
-	   4 classes per weekly slot. In a month with an extra week, the extra slot is skipped, matching the
-	   agreement ("the extra slot is not held"). */
-	C.planBase = function (o) {
-		// o: { slots, startDate, nowMs }. Returns where billing month 1 starts.
-		var firsts = o.slots.map(function (s) {
-			var d = C.firstOnOrAfter(o.startDate, s.dow), g = 0;
+	   Same pricing as the price calculator: a plan is a bundle of 4, 8 or 12 classes a month (1, 2 or 3
+	   weekly times) at $85, $80 or $75 an hour.
+	   - Month 1 starts on the first class and is paid at sign-up. Each later month is charged the day
+	     before it starts. Each month holds 4 classes per weekly time; in a month with an extra week, the
+	     extra class is not held (matching the agreement).
+	   - Test prep runs until test day. If test day falls partway through a month, that month is billed
+	     only for the classes before test day, at the plan's hourly rate.
+	   - Paying upfront covers every class in the plan: $5 an hour off, never below $70, for plans over 8 hours. */
+	C.firstClassDate = function (slots, startDate) {
+		return slots.map(function (s) {
+			var d = C.firstOnOrAfter(startDate, s.dow), g = 0;
 			while (skipped(d) && g++ < 10) d = C.addDays(d, 7);
 			return d;
-		}).sort();
-		var firstDate = firsts[0];
-		var anchorMs = C.zonedToMs(C.addDays(firstDate, -1), C.CHARGE_HOUR * 60, C.TUTOR_TZ);
-		var deferred = anchorMs - o.nowMs >= 6 * 3600000;
-		return { firstDate: firstDate, baseMs: deferred ? anchorMs : o.nowMs, deferred: deferred };
+		}).sort()[0];
 	};
-	C.periodStartMs = function (baseMs, i) {
-		var d = C.localDate(baseMs, C.TUTOR_TZ), p = C.tzParts(baseMs, C.TUTOR_TZ);
-		return C.zonedToMs(C.addMonths(d, i, p.d), p.h * 60 + p.mi, C.TUTOR_TZ);
-	};
-	C.sessions = function (o, nPeriods) {
-		// o: { slots, startDate, baseMs, cutoffMs, lead }. Returns [{ms, date, slot, period}] sorted by time.
-		// With lead, classes between the start date and baseMs form a short "period -1" before month 1.
+	C.monthStart = function (firstDate, i) { return C.addMonths(firstDate, i, +firstDate.slice(8)); };
+	C.monthStartMs = function (firstDate, i) { return C.zonedToMs(C.monthStart(firstDate, i), 0, C.TUTOR_TZ); };
+	C.chargeMs = function (firstDate, i) { return C.zonedToMs(C.addDays(C.monthStart(firstDate, i), -1), C.CHARGE_HOUR * 60, C.TUTOR_TZ); };
+	C.sessions = function (o, nMonths) {
+		// o: { slots, startDate, firstDate, cutoffMs }. Returns [{ms, date, slot, period}] sorted by time.
 		var startMs = C.zonedToMs(o.startDate, 0, C.TUTOR_TZ), cutoff = o.cutoffMs || Infinity, out = [];
 		o.slots.forEach(function (s, si) {
 			var date = C.firstOnOrAfter(o.startDate, s.dow), last = -Infinity, guard = 0;
-			for (var i = o.lead ? -1 : 0; i < nPeriods; i++) {
-				var ps = i < 0 ? startMs : C.periodStartMs(o.baseMs, i), taken = 0;
+			for (var i = 0; i < nMonths; i++) {
+				var ms0 = C.monthStartMs(o.firstDate, i), taken = 0;
 				while (taken < C.PER_SLOT_PER_PERIOD && guard++ < 400) {
 					var ms = C.zonedToMs(date, s.min, C.TUTOR_TZ);
-					if (ms >= cutoff || (i < 0 && ms >= o.baseMs)) break;
+					if (ms >= cutoff) break;
 					if (skipped(date)) { date = C.addDays(date, 7); continue; }
-					if (ms >= ps && ms >= startMs && ms > last) {
-						out.push({ ms: ms, date: date, slot: si, period: i });
-						last = ms; taken++;
-					}
+					if (ms >= ms0 && ms >= startMs && ms > last) { out.push({ ms: ms, date: date, slot: si, period: i }); last = ms; taken++; }
 					date = C.addDays(date, 7);
 				}
-				// skip the extra week: move to the first occurrence in the next month
-				var next = C.periodStartMs(o.baseMs, i + 1);
+				// skip the extra week: next month starts with its own first class
+				var next = C.monthStartMs(o.firstDate, i + 1);
 				while (C.zonedToMs(date, s.min, C.TUTOR_TZ) < next && guard++ < 400) date = C.addDays(date, 7);
 			}
 		});
@@ -206,48 +202,52 @@
 	};
 	C.buildPlan = function (o) {
 		// o: { subject, testId, months, ongoing, slots, startDate, nowMs }
-		// Test prep: billing months are lined up to end on test day (month 1 starts the same day of the
-		// month as the test). Classes before month 1 are charged at sign-up at the plan's hourly rate.
-		// Math: month 1 starts the day before the first class.
-		var k = o.slots.length, rate = C.RATES[k], fee = C.monthlyFee(k), TZ = C.TUTOR_TZ;
-		var base = C.planBase(o), t = o.testId ? C.test(o.testId) : null;
-		var kind = t ? 'test' : (o.ongoing ? 'ongoing' : 'months');
-		var cutoffMs = t ? C.zonedToMs(t.date, 0, TZ) : null, n, baseMs = base.baseMs, deferred = base.deferred;
-		if (kind === 'test') {
-			var startMs = C.zonedToMs(o.startDate, 0, TZ);
-			n = 0;
-			while (n < 12 && C.zonedToMs(C.addMonths(t.date, -(n + 1)), C.CHARGE_HOUR * 60, TZ) >= startMs) n++;
-			baseMs = C.zonedToMs(C.addMonths(t.date, -n), C.CHARGE_HOUR * 60, TZ);
-			deferred = baseMs - o.nowMs >= 6 * 3600000;
-		} else n = kind === 'ongoing' ? 1 : clamp(+o.months || 3, 1, 6);
-		var p = { slots: o.slots, startDate: o.startDate, baseMs: baseMs, cutoffMs: cutoffMs, lead: kind === 'test' };
-		var list = C.sessions(p, n);
-		var hours = list.length * C.SESSION_MIN / 60;
-		var lead = list.filter(function (s) { return s.period < 0; }).length;
-		var plan = {
-			kind: kind, perWeek: k, rate: rate, tier: C.TIERS[k], monthlyFee: fee, periods: n,
-			slots: o.slots, startDate: o.startDate, baseMs: baseMs, deferred: deferred, cutoffMs: cutoffMs, lead: kind === 'test',
-			testId: t ? t.id : null, testDate: t ? t.date : null, testLabel: t ? t.label : null,
-			sessions: list, hours: hours, leadSessions: lead,
-			firstDate: list.length ? list[0].date : base.firstDate, lastDate: list.length ? list[list.length - 1].date : null
-		};
-		// Pay monthly
-		var m = { fee: fee, mode: 'subscription', firstChargeMs: baseMs, firstChargeDate: C.localDate(baseMs, TZ), chargeNow: !deferred, leadAmount: 0, leadSessions: 0 };
-		if (kind === 'ongoing') { m.payments = null; m.total = null; m.cancelAtMs = null; }
-		else if (kind === 'months') { m.payments = n; m.total = fee * n; m.cancelAtMs = C.periodStartMs(baseMs, n); }
-		else if (n === 0) { m.mode = 'payment'; m.payments = 1; m.fee = m.total = hours * rate; m.cancelAtMs = null; m.chargeNow = true; }
-		else {
-			m.payments = n; m.leadSessions = lead; m.leadAmount = lead * rate;
-			m.total = m.leadAmount + fee * n; m.cancelAtMs = C.periodStartMs(baseMs, n);
-			m.chargeDates = []; for (var i = 0; i < n; i++) m.chargeDates.push(C.localDate(C.periodStartMs(baseMs, i), TZ));
+		var k = o.slots.length, rate = C.RATES[k], fee = C.monthlyFee(k), perMonth = C.PER_SLOT_PER_PERIOD * k, TZ = C.TUTOR_TZ;
+		var t = o.testId ? C.test(o.testId) : null, kind = t ? 'test' : (o.ongoing ? 'ongoing' : 'months');
+		var firstDate = C.firstClassDate(o.slots, o.startDate), cutoffMs = t ? C.zonedToMs(t.date, 0, TZ) : null, n;
+		if (kind === 'test') { n = 0; while (n < 12 && C.monthStartMs(firstDate, n) < cutoffMs) n++; }
+		else n = kind === 'ongoing' ? 1 : clamp(+o.months || 3, 1, 6);
+		var list = C.sessions({ slots: o.slots, startDate: o.startDate, firstDate: firstDate, cutoffMs: cutoffMs }, n);
+		var months = [];
+		for (var i = 0; i < n; i++) {
+			var cls = list.filter(function (x) { return x.period === i; }).length;
+			if (!cls) continue;
+			var full = cls >= perMonth, cms = i === 0 ? o.nowMs : C.chargeMs(firstDate, i);
+			months.push({ i: i, start: C.monthStart(firstDate, i), end: C.addDays(C.monthStart(firstDate, i + 1), -1), classes: cls, full: full,
+				amount: full ? fee : cls * rate, chargeMs: cms, chargeDate: C.localDate(cms, TZ) });
 		}
-		if (m.mode === 'payment') { m.firstChargeMs = o.nowMs; m.firstChargeDate = C.localDate(o.nowMs, TZ); }
-		plan.monthly = m;
-		// Pay upfront
+		var hours = list.length * C.SESSION_MIN / 60, total = 0;
+		months.forEach(function (x) { total += x.amount; });
+		var m = {
+			fee: fee, months: months, dueNow: months.length ? months[0].amount : 0,
+			recurring: kind === 'ongoing' || months.length > 1,
+			total: kind === 'ongoing' ? null : total,
+			endMs: kind === 'months' ? C.chargeMs(firstDate, n) : null
+		};
+		var plan = {
+			kind: kind, perWeek: k, rate: rate, tier: C.TIERS[k], monthlyFee: fee, periods: months.length,
+			slots: o.slots, startDate: o.startDate, firstDate: firstDate, cutoffMs: cutoffMs,
+			testId: t ? t.id : null, testDate: t ? t.date : null, testLabel: t ? t.label : null,
+			sessions: list, hours: hours, lastDate: list.length ? list[list.length - 1].date : null, monthly: m
+		};
 		var eligible = kind !== 'ongoing' && hours >= C.UPFRONT_MIN_HOURS;
 		plan.upfront = eligible ? { total: C.upfrontPrice(hours, rate), perHour: Math.round(C.upfrontPrice(hours, rate) / hours) } : null;
-		if (plan.upfront && m.total) plan.upfront.saves = Math.max(0, m.total - plan.upfront.total);
+		if (plan.upfront && m.total) {
+			plan.upfront.saves = m.total - plan.upfront.total;
+			if (plan.upfront.saves <= 0 || !m.recurring) plan.upfront = null;   // upfront only when it saves money
+		}
 		return plan;
+	};
+	C.monthLabel = function (plan, x) {
+		// "Month 2 (Feb 5 to Mar 4)" or "Final month (Mar 5 to test day)"
+		var last = x === plan.monthly.months[plan.monthly.months.length - 1];
+		var to = plan.kind === 'test' && !x.full ? 'test day' : C.monthDay(x.end);
+		return (plan.kind === 'test' && last && !x.full && x.i > 0 ? 'Final month' : 'Month ' + (x.i + 1)) + ' (' + C.monthDay(x.start) + ' to ' + to + ')';
+	};
+	C.repSlots = function (k, startDate) {
+		// typical weekly times for estimates (the price calculator): spread across the week
+		var d = C.dowOf(startDate), offs = { 1: [0], 2: [0, 3], 3: [0, 2, 4] }[k];
+		return offs.map(function (x) { return { dow: (d + x) % 7, min: 16 * 60 }; });
 	};
 
 	/* ------------------------------------------------------------ the scheduler
@@ -382,7 +382,7 @@
 	C.agreementHtml = function (d) {
 		// d: { parentName, parentEmail, parentPhone, studentName, grade, subjectLabel, plan, payment, familyTz,
 		//      signedName, signedDate, shareResults }
-		var e = C.esc, p = d.plan, up = d.payment === 'upfront', m = p.monthly, tz = d.familyTz || C.TUTOR_TZ;
+		var e = C.esc, p = d.plan, up = d.payment === 'upfront', m = p.monthly, tz = d.familyTz || C.TUTOR_TZ, once = up || !m.recurring;
 		var sched = C.scheduleText(p.slots, p.startDate, tz, true);
 		var rateText = '$' + p.rate.toFixed(2);
 		var rows = [
@@ -398,25 +398,18 @@
 			rows.push(['Plan', p.hours + ' hours, paid upfront']);
 			rows.push(['Upfront price', C.money(p.upfront.total) + ' (about $' + p.upfront.perHour + ' per hour)']);
 			rows.push(['Sessions covered', p.hours + ' sessions from ' + C.longDate(p.firstDate) + ' to ' + C.longDate(p.lastDate)]);
-		} else if (m.mode === 'payment') {
-			rows.push(['Plan', p.hours + ' hours at ' + rateText + ' per hour, paid at sign-up']);
-			rows.push(['Price', C.money(m.total)]);
 		} else {
 			rows.push(['Monthly hours', (4 * p.perWeek) + ' hours per month']);
 			rows.push(['Monthly fee', C.money(m.fee) + ' per month (' + rateText + ' per hour)']);
-			if (m.leadSessions) rows.push(['Classes before month 1', m.leadSessions + (m.leadSessions === 1 ? ' class' : ' classes') + ' before ' + C.longDate(m.firstChargeDate) + ', ' + C.money(m.leadAmount) + ' charged at sign-up']);
-			rows.push(['First monthly charge', C.longDate(m.firstChargeDate) + (m.chargeNow ? ' (at sign-up)' : '')]);
-			if (p.kind === 'test') rows.push(['Monthly charges', m.payments + ' in total, on ' + listDates(m.chargeDates)]);
+			m.months.forEach(function (x, j) {
+				rows.push([C.monthLabel(p, x), C.money(x.amount) + (x.full ? '' : ' for ' + x.classes + (x.classes === 1 ? ' class' : ' classes') + ' before test day') + ', ' + (j === 0 ? 'charged at sign-up' : 'charged ' + C.longDate(x.chargeDate))]);
+			});
+			if (p.kind === 'ongoing') rows.push(['Later months', C.money(m.fee) + ' each, charged automatically the day before each month starts']);
 			if (p.kind === 'test') rows.push(['Plan ends', C.longDate(p.testDate) + ', test day']);
-			if (p.kind === 'months') rows.push(['Plan ends', 'After ' + p.periods + (p.periods === 1 ? ' month' : ' months') + ', on ' + C.longDate(C.localDate(m.cancelAtMs, C.TUTOR_TZ))]);
+			if (p.kind === 'months') rows.push(['Plan ends', 'After ' + p.periods + (p.periods === 1 ? ' month' : ' months') + ', on ' + C.longDate(m.months[m.months.length - 1].end)]);
 		}
 		rows.push(['Effective date', d.signedDate ? C.longDate(d.signedDate) : 'The date Parent signs']);
 		var table = '<table class="ag-t">' + rows.map(function (r) { return '<tr><th>' + e(r[0]) + '</th><td>' + e(r[1]) + '</td></tr>'; }).join('') + '</table>';
-		function listDates(ds) {
-			var x = ds.map(C.monthDay);
-			var t = x.length <= 2 ? x.join(' and ') : x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1];
-			return t + ', ' + ds[ds.length - 1].slice(0, 4);
-		}
 		function sec(title, items) { return '<h3>' + title + '</h3><ul>' + items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'; }
 		var h = [];
 		h.push('<h2>Tutoring Services Agreement &amp; Policies</h2>');
@@ -433,22 +426,22 @@
 			fees.push('<b>Upfront payment through Stripe.</b> Parent pays the upfront price in full at sign-up through Stripe\'s secure checkout. It covers the sessions listed in Agreement Details at the regular session time.');
 			fees.push('<b>Additional sessions.</b> Parent may request sessions beyond the plan, subject to Tutor\'s availability. Additional sessions are billed at $' + C.BASE_RATE.toFixed(2) + ' per hour on a separate invoice, due before the session.');
 			fees.push('<b>Unused hours.</b> Prepaid sessions that are missed or cancelled late count as used. Sessions cancelled with notice become account credits as described under Scheduling, Cancellations, and Credits.');
-		} else if (m.mode === 'payment') {
-			fees.push('<b>Payment through Stripe.</b> Parent pays the price shown in Agreement Details in full at sign-up through Stripe\'s secure checkout.');
-			fees.push('<b>Additional sessions.</b> Parent may request sessions beyond the plan, subject to Tutor\'s availability. Additional sessions are billed at $' + C.BASE_RATE.toFixed(2) + ' per hour on a separate invoice, due before the session.');
 		} else {
 			fees.push('<b>Fixed monthly hours.</b> Parent signs up for the number of hours per month shown in Agreement Details. The monthly fee stays the same every month, no matter how many weeks the month has. Tutor schedules that many hours at the regular session time each month. In a month with an extra week, the extra slot is not held unless Parent asks for an additional session.');
 			fees.push('<b>Additional sessions.</b> Parent may request sessions beyond the monthly hours, subject to Tutor\'s availability. Additional sessions are billed at $' + C.BASE_RATE.toFixed(2) + ' per hour on a separate invoice, due before the session.');
 			fees.push('<b>Unused hours.</b> Prepaid hours that are not used do not carry over to the next month, except as account credits described under Scheduling, Cancellations, and Credits.');
-			fees.push('<b>Advance payment through Stripe.</b> Each month is paid in advance. Parent saves a payment method through Stripe\'s secure checkout at sign-up. The first monthly fee is charged on the first monthly charge date in Agreement Details, before the first session, and each following month\'s fee is then charged automatically on the same date every month until the agreement ends.');
-			if (p.kind === 'test') fees.push('<b>End of the plan.</b> Billing months are lined up to end on test day, so monthly charges stop on test day and there is no partial final month. Any classes before the first billing month are charged at sign-up at the hourly rate above.');
-			if (p.kind === 'months') fees.push('<b>End of the plan.</b> Monthly charges stop after the number of months shown in Agreement Details. Parent and Tutor may agree in writing to continue month to month.');
-			fees.push('<b>Renewal reminders.</b> Parent will receive an email at least 1 day before each monthly charge. The email includes a link to update the payment method or cancel future payments.');
-			fees.push('<b>Missed payments.</b> If a monthly charge fails, Tutor will let Parent know, and sessions will pause until payment is made. Sessions missed during a pause are treated as late cancellations, although Tutor will try to reschedule them when possible.');
+			if (m.recurring) fees.push('<b>Advance payment through Stripe.</b> Each month is paid in advance. Month 1 is paid at sign-up through Stripe\'s secure checkout, which also saves Parent\'s payment method. Each following month is charged automatically the day before it starts, as shown in Agreement Details' + (p.kind === 'ongoing' ? ', until the agreement ends' : '') + '.');
+			else fees.push('<b>Payment through Stripe.</b> Parent pays for the plan in full at sign-up through Stripe\'s secure checkout.');
+			if (p.kind === 'test') fees.push('<b>Final month.</b> The plan ends on test day. If test day falls before the end of a month, that month is billed only for the classes scheduled before test day, at the hourly rate above.');
+			if (p.kind === 'months' && m.recurring) fees.push('<b>End of the plan.</b> Monthly charges stop after the number of months shown in Agreement Details. Parent and Tutor may agree in writing to continue month to month.');
+			if (m.recurring) {
+				fees.push('<b>Renewal reminders.</b> Parent will receive an email at least 1 day before each monthly charge. The email includes a link to update the payment method or cancel future payments.');
+				fees.push('<b>Missed payments.</b> If a monthly charge fails, Tutor will let Parent know, and sessions will pause until payment is made. Sessions missed during a pause are treated as late cancellations, although Tutor will try to reschedule them when possible.');
+			}
 		}
 		fees.push('<b>Fees.</b> Tutor does not add card or processing fees. Any fees charged by Parent\'s own bank or card issuer are Parent\'s responsibility.');
-		if (!up && m.mode !== 'payment') fees.push('<b>Rate changes.</b> Tutor may change the hourly rate by giving at least 30 days\' written notice before the start of a new billing month. Parent may end the agreement before the new rate takes effect.');
-		h.push(sec(up || m.mode === 'payment' ? 'Fees and Payment' : 'Fees and Monthly Billing', fees));
+		if (!once) fees.push('<b>Rate changes.</b> Tutor may change the hourly rate by giving at least 30 days\' written notice before the start of a new billing month. Parent may end the agreement before the new rate takes effect.');
+		h.push(sec(once ? 'Fees and Payment' : 'Fees and Monthly Billing', fees));
 		h.push(sec('Scheduling, Cancellations, and Credits', [
 			'<b>Regular schedule.</b> Sessions take place at the regular session time shown in Agreement Details. The regular time can be changed if Parent and Tutor agree.',
 			'<b>Rescheduling.</b> If Parent and Tutor agree to move a session to another date, the session takes place on the new date and no credit is issued. Rescheduled sessions should be held within 30 days of the original date.',
@@ -457,7 +450,7 @@
 			'<b>Late arrival.</b> If Student joins late, the session still ends at its scheduled time, and the full hour counts as used.',
 			'<b>Cancellations by Tutor.</b> If Tutor needs to cancel, Tutor will give as much notice as possible. Parent may choose either a make-up session or a credit for the full session amount.',
 			'<b>Technical problems.</b> If a session is cut short by a problem with Tutor\'s internet or equipment, Tutor will make up the lost time. If it cannot be made up within 30 days, Parent receives a credit for the lost time, rounded up to the nearest half hour. If a problem on Student\'s side cuts a session short, the session counts as held, but Tutor will try to make up the remaining time when possible.',
-			up || m.mode === 'payment'
+			once
 				? '<b>How credits work.</b> Credits can be used for make-up or additional sessions. Any credit left when the plan ends is refunded as described under Ending the Agreement.'
 				: '<b>How credits work.</b> Credits are applied automatically to Parent\'s next monthly charge and reduce the amount charged. While tutoring continues, credits are applied to future charges rather than paid out. When the agreement ends, any remaining credit is refunded as described under Ending the Agreement.'
 		]));
@@ -473,8 +466,8 @@
 			'<b>Confidentiality.</b> Information about Student\'s academics, scores, learning needs, and family contact details will be kept confidential and used only to provide and bill for tutoring. The only exceptions are disclosures required by law or needed to protect someone\'s safety.',
 			'<b>Sharing results.</b> Tutor will not share Student\'s name, scores, or results publicly, such as on Tutor\'s website, without Parent\'s written permission. Parent can give or withhold permission in the Acceptance and Signatures section and can change that choice at any time by email.'
 		]));
-		var ending = ['<b>Ending with notice.</b> Either Parent or Tutor may end this agreement at any time by giving at least 14 days\' written notice. Email is sufficient.' + (up || m.mode === 'payment' ? '' : ' Cancelling future payments through the Stripe link in a renewal email also counts as written notice.')];
-		if (up || m.mode === 'payment') ending.push('<b>Sessions during the notice period.</b> Sessions scheduled during the 14-day notice period continue as normal, and the usual cancellation rules apply.');
+		var ending = ['<b>Ending with notice.</b> Either Parent or Tutor may end this agreement at any time by giving at least 14 days\' written notice. Email is sufficient.' + (once ? '' : ' Cancelling future payments through the Stripe link in a renewal email also counts as written notice.')];
+		if (once) ending.push('<b>Sessions during the notice period.</b> Sessions scheduled during the 14-day notice period continue as normal, and the usual cancellation rules apply.');
 		else ending.push('<b>Sessions during the notice period.</b> Sessions scheduled during the 14-day notice period continue as normal, and the usual cancellation rules apply. If any of those sessions fall in a month that has not been paid, Tutor will invoice them at ' + rateText + ' per hour.');
 		ending.push('<b>Ending immediately.</b> Tutor may end this agreement right away, by written notice, if a payment is more than 14 days overdue or if there is a serious conduct or safety concern.');
 		ending.push('<b>Final accounting.</b> Within 14 days after the agreement ends, Tutor will refund any prepaid sessions scheduled after the end date' + (up ? ', valued at the upfront plan\'s per-hour price,' : '') + ' plus any remaining credit, to the original payment method through Stripe. Parent remains responsible for sessions already held and for late cancellations. If Tutor ends the agreement for any reason other than missed payment or a conduct or safety concern, Tutor will refund all prepaid sessions not yet held. Refunds appear on Parent\'s statement according to the card issuer\'s processing times.');
@@ -490,8 +483,8 @@
 			'<b>Electronic signature.</b> Parent and Tutor agree that typing a name and checking the agreement box on Tutor\'s website is a valid electronic signature, with the same effect as signing by hand.'
 		]));
 		var pay = up ? 'a one-time payment of ' + C.money(p.upfront.total)
-			: m.mode === 'payment' ? 'a one-time payment of ' + C.money(m.total)
-			: 'automatic monthly charges of ' + C.money(m.fee) + ' starting ' + C.longDate(m.firstChargeDate) + (p.kind === 'ongoing' ? ' until the agreement ends' : p.kind === 'test' ? ' until test day' : ' for ' + p.periods + (p.periods === 1 ? ' month' : ' months')) + (m.leadAmount ? ', plus ' + C.money(m.leadAmount) + ' at sign-up for the classes before the first billing month' : '');
+			: !m.recurring ? 'a one-time payment of ' + C.money(m.total)
+			: 'a payment of ' + C.money(m.dueNow) + ' at sign-up for month 1 and automatic monthly charges as shown in Agreement Details' + (p.kind === 'ongoing' ? ' until the agreement ends' : '');
 		h.push('<h3>Acceptance and Signatures</h3><p>By typing their full name and checking the agreement box on Tutor\'s website, Parent signs this agreement electronically and agrees to these terms, including ' + pay + '.</p>');
 		h.push('<p>Permission to share Student\'s results publicly: <b>' + (d.shareResults ? 'Given' : 'Not given') + '</b></p>');
 		h.push('<table class="ag-t ag-sig"><tr><th>Role</th><th>Printed name</th><th>Signature</th><th>Date</th></tr>'

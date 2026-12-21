@@ -36,28 +36,21 @@
 /* 2. Price estimate calculator --------------------------------------- */
 (function () {
 	var root = document.getElementById('lcc');
-	if (!root) return;
+	if (!root || !window.Core) return;
 
+	var C = window.Core;
 	var TIERS = [{ n: 'Starter', c: 4, r: 85 }, { n: 'Standard', c: 8, r: 80 }, { n: 'Intensive', c: 12, r: 75 }];
-	var FLOOR = 70, UPFRONT_OFF = 5;
-	var TESTS = [
-		{ l: 'February 2027 ACT', y: 2027, m: 1, k: 'act', id: 'act-2027-02' },
-		{ l: 'March 2027 SAT', y: 2027, m: 2, k: 'sat', id: 'sat-2027-03' },
-		{ l: 'April 2027 ACT', y: 2027, m: 3, k: 'act', id: 'act-2027-04' },
-		{ l: 'May 2027 SAT', y: 2027, m: 4, k: 'sat', id: 'sat-2027-05' },
-		{ l: 'June 2027 SAT', y: 2027, m: 5, k: 'sat', id: 'sat-2027-06' },
-		{ l: 'June 2027 ACT', y: 2027, m: 5, k: 'act', id: 'act-2027-06' }
-	];
 	var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 	// Page settings, from data- attributes on #lcc
 	var mode = root.getAttribute('data-mode') || 'test';           // 'test' or 'months'
 	var testKind = root.getAttribute('data-tests') || 'all';        // 'all', 'sat' or 'act'
-	var defTest = root.getAttribute('data-default') || 'March 2027 SAT';
+	var defTest = root.getAttribute('data-default') || 'sat-2027-03';
 	var defMonths = parseInt(root.getAttribute('data-default-months') || '3', 10);
 
 	var now = new Date(), nowIdx = now.getFullYear() * 12 + now.getMonth();
-	function fmt(n) { return '$' + Math.round(n).toLocaleString('en-US'); }
+	var today = C.localDate(now.getTime(), C.TUTOR_TZ), start = C.addDays(today, C.MIN_NOTICE_DAYS);
+	function fmt(n) { return C.money(n); }
 	function mName(i) { return MN[i % 12] + ' ' + Math.floor(i / 12); }
 
 	var sel = root.querySelector('#lcc-test');
@@ -65,24 +58,15 @@
 	if (mode === 'months') {
 		[1, 2, 3, 4, 5, 6].forEach(function (n) { options.push({ l: n + (n === 1 ? ' month' : ' months'), months: n }); });
 	} else {
-		TESTS.forEach(function (t) {
-			var months = t.y * 12 + t.m - nowIdx;
-			if (months > 0 && (testKind === 'all' || t.k === testKind)) options.push({ l: t.l, months: months, id: t.id, k: t.k });
-		});
+		C.upcomingTests(testKind === 'all' ? null : testKind, today).forEach(function (t) { options.push({ l: t.label, id: t.id, k: t.kind }); });
 	}
 	options.forEach(function (o, i) { var op = document.createElement('option'); op.value = String(i); op.textContent = o.l; sel.appendChild(op); });
 	var def = -1;
-	options.forEach(function (o, i) { if ((mode === 'months' && o.months === defMonths) || (mode !== 'months' && o.l === defTest)) def = i; });
+	options.forEach(function (o, i) { if ((mode === 'months' && o.months === defMonths) || (mode !== 'months' && o.id === defTest)) def = i; });
 	sel.selectedIndex = def >= 0 ? def : 0;
 
 	var tier = 1, plan = 'monthly', tracked = false;
 	function track() { if (!tracked && typeof gtag === 'function') { tracked = true; gtag('event', 'calculator_used'); } }
-	function upfrontPrice(hours, rate) {
-		var raw = hours * Math.max(rate - UPFRONT_OFF, FLOOR);
-		var p = Math.floor((raw + 1) / 100) * 100 - 1;
-		while (p < hours * FLOOR) p += 100;
-		return p;
-	}
 	function pick(cls, el) {
 		root.querySelectorAll(cls).forEach(function (x) { var on = x === el; x.classList.toggle('on', on); x.setAttribute('aria-checked', on ? 'true' : 'false'); });
 	}
@@ -105,23 +89,35 @@
 		q += '&perWeek=' + (tier + 1) + (plan === 'up' ? '&pay=upfront' : '');
 		a.href = a.getAttribute('href').split('?')[0] + '?' + q;
 	}
+	// Same plan rules as online enrollment (core.js): monthly bundles from the first class, and for test
+	// prep a shorter final month billed only for the classes before test day.
 	function render() {
 		enrollLink();
 		var cards = root.querySelector('#lcc-cards'), sum = root.querySelector('#lcc-sum'), upSub = root.querySelector('#lcc-upsub');
 		if (!options.length) { cards.innerHTML = ''; sum.textContent = 'Email me for upcoming test dates.'; return; }
-		var months = options[+sel.value].months, T = TIERS[tier];
-		var hours = T.c * months, monthly = T.c * T.r, total = monthly * months;
-		var eligible = hours > 8, up = eligible ? upfrontPrice(hours, T.r) : 0, upHr = eligible ? Math.round(up / hours) : 0, save = total - up;
-		if (eligible && save > 0) { upSub.innerHTML = 'Save ' + fmt(save) + '<br>' + fmt(up) + ' total'; upSub.classList.add('save'); }
-		else { upSub.textContent = 'Needs more than 8 total hours'; upSub.classList.remove('save'); }
-		var range = months === 1 ? mName(nowIdx) : mName(nowIdx) + ' to ' + mName(nowIdx + months - 1);
-		sum.textContent = T.n + ': ' + T.c + ' classes a month for ' + months + ' month' + (months > 1 ? 's' : '') + ' (' + range + ') = ' + hours + ' hours of 1-on-1 tutoring.';
+		var o = options[+sel.value], T = TIERS[tier], k = tier + 1;
+		var p = mode === 'months'
+			? C.buildPlan({ subject: 'math', months: o.months, slots: C.repSlots(k, start), startDate: start, nowMs: now.getTime() })
+			: C.buildPlan({ subject: o.k, testId: o.id, slots: C.repSlots(k, start), startDate: start, nowMs: now.getTime() });
+		var m = p.monthly, last = m.months[m.months.length - 1], partial = last && !last.full ? last : null;
+		var fullN = m.months.filter(function (x) { return x.full; }).length, up = p.upfront;
+		if (up) { upSub.innerHTML = 'Save ' + fmt(up.saves) + '<br>' + fmt(up.total) + ' total'; upSub.classList.add('save'); }
+		else { upSub.textContent = 'For plans over 8 hours'; upSub.classList.remove('save'); }
+		if (mode === 'months') {
+			sum.textContent = T.n + ': ' + T.c + ' classes a month for ' + o.months + ' month' + (o.months > 1 ? 's' : '') + ', starting ' + C.monthDay(p.firstDate) + ' = ' + p.hours + ' hours of 1-on-1 tutoring.';
+		} else {
+			var parts = [];
+			if (fullN) parts.push(fullN + (fullN === 1 ? ' month' : ' months'));
+			if (partial) parts.push(partial.classes + (partial.classes === 1 ? ' class' : ' classes') + ' before test day');
+			sum.textContent = T.n + ': ' + T.c + ' classes a month from ' + C.monthDay(p.firstDate) + ' until test day: ' + parts.join(' plus ') + ' = about ' + p.hours + ' hours of 1-on-1 tutoring.';
+		}
 		if (plan === 'monthly') {
-			cards.innerHTML = card('Monthly cost', fmt(monthly) + '/mo', T.c + ' classes at $' + T.r + '/hr') + card('Hourly rate', '$' + T.r, T.n + ' plan');
-		} else if (!eligible) {
+			cards.innerHTML = card('Monthly cost', fmt(m.fee) + '/mo', T.c + ' classes at $' + T.r + '/hr')
+				+ (partial ? card('Final month', fmt(partial.amount), partial.classes + (partial.classes === 1 ? ' class' : ' classes') + ' before test day') : card('Hourly rate', '$' + T.r, T.n + ' plan'));
+		} else if (!up) {
 			cards.innerHTML = card('Upfront plan', 'Not available', 'Upfront plans start above 8 total hours');
 		} else {
-			cards.innerHTML = card('Upfront total', fmt(up), 'Paid once for ' + hours + ' hours') + card('Hourly rate', '$' + upHr, 'vs. $' + T.r + '/hr paying monthly');
+			cards.innerHTML = card('Upfront total', fmt(up.total), 'Paid once for ' + p.hours + ' hours') + card('Hourly rate', '$' + up.perHour, 'vs. $' + T.r + '/hr paying monthly');
 		}
 	}
 	render();

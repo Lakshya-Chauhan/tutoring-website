@@ -176,9 +176,16 @@
 			return d;
 		}).sort()[0];
 	};
-	C.monthStart = function (firstDate, i) { return C.addMonths(firstDate, i, +firstDate.slice(8)); };
+	// Month 2's charge is the day before it starts; later charges follow Stripe's monthly cadence from
+	// there (same day each month, or the month's last day when that day doesn't exist), and each month
+	// starts the day after its charge. So the dates we show are exactly the days Stripe charges.
+	C.chargeDate = function (firstDate, i) {
+		var d1 = C.addDays(C.addMonths(firstDate, 1, +firstDate.slice(8)), -1);
+		return C.addMonths(d1, i - 1, +d1.slice(8));
+	};
+	C.monthStart = function (firstDate, i) { return i === 0 ? firstDate : C.addDays(C.chargeDate(firstDate, i), 1); };
 	C.monthStartMs = function (firstDate, i) { return C.zonedToMs(C.monthStart(firstDate, i), 0, C.TUTOR_TZ); };
-	C.chargeMs = function (firstDate, i) { return C.zonedToMs(C.addDays(C.monthStart(firstDate, i), -1), C.CHARGE_HOUR * 60, C.TUTOR_TZ); };
+	C.chargeMs = function (firstDate, i) { return C.zonedToMs(C.chargeDate(firstDate, i), C.CHARGE_HOUR * 60, C.TUTOR_TZ); };
 	C.sessions = function (o, nMonths) {
 		// o: { slots, startDate, firstDate, cutoffMs }. Returns [{ms, date, slot, period}] sorted by time.
 		var startMs = C.zonedToMs(o.startDate, 0, C.TUTOR_TZ), cutoff = o.cutoffMs || Infinity, out = [];

@@ -856,36 +856,72 @@ function createCheckout_(id, c, plan, expiresMs) {
 		p.line_items = [{ quantity: 1, price_data: { currency: 'usd', unit_amount: Math.round(amount * 100), product_data: { name: 'Tutoring: ' + plan.hours + ' one-hour classes', description: desc } } }];
 		p.payment_intent_data = { description: desc, metadata: { booking_id: id } };
 		p.invoice_creation = { enabled: true, invoice_data: { description: desc, metadata: { booking_id: id } } };
+	} else if (m.leadAmount) {
+		// Stripe can't defer a subscription's first charge in the same Checkout as a one-time charge, so:
+		// charge the classes before month 1 now and save the card; the monthly plan is created after payment.
+		p.mode = 'payment';
+		p.customer_creation = 'always';
+		p.line_items = [{ quantity: 1, price_data: { currency: 'usd', unit_amount: m.leadAmount * 100, product_data: { name: m.leadSessions + (m.leadSessions === 1 ? ' class' : ' classes') + ' before the first billing month', description: desc } } }];
+		p.payment_intent_data = { setup_future_usage: 'off_session', description: desc, metadata: { booking_id: id } };
+		p.custom_text = { submit: { message: 'Your card will also be saved for the monthly fee of ' + Core.money(m.fee) + ', charged on ' + m.chargeDates.map(Core.monthDay).join(', ') + '. Charges stop on test day.' } };
 	} else {
 		p.mode = 'subscription';
-		p.line_items = [{ quantity: 1, price_data: { currency: 'usd', unit_amount: m.fee * 100, recurring: { interval: 'month' }, product_data: { name: 'Tutoring: ' + (4 * plan.perWeek) + ' hours a month (' + plan.perWeek + (plan.perWeek === 1 ? ' class' : ' classes') + ' a week)', description: desc } } }];
-		if (m.leadAmount) p.line_items.push({ quantity: 1, price_data: { currency: 'usd', unit_amount: m.leadAmount * 100, product_data: { name: m.leadSessions + (m.leadSessions === 1 ? ' class' : ' classes') + ' before the first billing month' } } });
+		p.line_items = [{ quantity: 1, price_data: { currency: 'usd', unit_amount: m.fee * 100, recurring: { interval: 'month' }, product_data: { name: planName_(plan), description: desc } } }];
 		p.subscription_data = { description: desc, metadata: { booking_id: id } };
 		if (!m.chargeNow) {
 			p.subscription_data.billing_cycle_anchor = Math.floor(m.firstChargeMs / 1000);
 			p.subscription_data.proration_behavior = 'none';
 		}
 		var when = m.chargeNow ? 'today' : 'on ' + Core.longDate(m.firstChargeDate);
-		p.custom_text = { submit: { message: 'Monthly fee: ' + Core.money(m.fee) + ', first charged ' + when + (plan.kind === 'test' ? ', ending on test day' : plan.kind === 'months' ? ', for ' + plan.periods + ' months' : ', month to month') + '.' + (m.leadAmount ? ' Due today: ' + Core.money(m.leadAmount) + ' for the classes before the first billing month.' : '') } };
+		p.custom_text = { submit: { message: 'Monthly fee: ' + Core.money(m.fee) + ', first charged ' + when + (plan.kind === 'test' ? ', ending on test day' : plan.kind === 'months' ? ', for ' + plan.periods + ' months' : ', month to month') + '.' } };
 	}
 	return stripe_('post', 'checkout/sessions', p, 'checkout-' + id);
+}
+function planName_(plan) { return 'Tutoring: ' + (4 * plan.perWeek) + ' hours a month (' + plan.perWeek + (plan.perWeek === 1 ? ' class' : ' classes') + ' a week)'; }
+function productId_() {
+	// one "Tutoring" product per Stripe mode, created on first use
+	var key = 'PRODUCT_' + (/_test_/.test(stripeKey_()) ? 'TEST' : 'LIVE'), id = prop_(key);
+	if (!id) {
+		id = stripe_('post', 'products', { name: 'Tutoring (monthly plan)' }).id;
+		PropertiesService.getScriptProperties().setProperty(key, id);
+	}
+	return id;
+}
+function createSubscription_(row, plan, session) {
+	// monthly plan for a Checkout that charged the classes before month 1 and saved the card
+	var m = plan.monthly, pi = stripe_('get', 'payment_intents/' + session.payment_intent);
+	var p = {
+		customer: session.customer, default_payment_method: pi.payment_method,
+		items: [{ price_data: { currency: 'usd', product: productId_(), unit_amount: m.fee * 100, recurring: { interval: 'month' } } }],
+		description: Core.subjectLabel(row) + ' for ' + row.studentName + ': ' + row.schedule + ' (' + planName_(plan) + ')',
+		metadata: { booking_id: row.id }
+	};
+	if (m.firstChargeMs > Date.now() + 3600000) { p.billing_cycle_anchor = Math.floor(m.firstChargeMs / 1000); p.proration_behavior = 'none'; }
+	if (m.cancelAtMs) p.cancel_at = Math.floor(m.cancelAtMs / 1000);
+	return stripe_('post', 'subscriptions', p, 'subscription-' + row.id).id;
 }
 
 /* -------------------------------------------------------------------- after payment */
 function finalize_(row, session) {
 	var problems = [], plan = Core.buildPlan(JSON.parse(row.planInput)), patch = {};
-	var sub = session.subscription && (session.subscription.id || session.subscription);
+	var sub = session.subscription && (session.subscription.id || session.subscription), problems0 = [];
+	var needsSub = !sub && row.payment === 'monthly' && plan.monthly.mode === 'subscription';
+	if (needsSub) {
+		try { sub = createSubscription_(row, plan, session); }
+		catch (e) { problems0.push('Could not create the monthly plan in Stripe (the first charge went through): ' + e.message); }
+	}
 	patch.customer = session.customer || '';
 	patch.subscription = sub || '';
 	patch.status = 'PAID';
 	updateRow_(row.id, patch);
 	for (var k in patch) row[k] = patch[k];
 
-	if (sub && plan.monthly.cancelAtMs) {
+	problems = problems.concat(problems0);
+	if (sub && !needsSub && plan.monthly.cancelAtMs) {
 		try { stripe_('post', 'subscriptions/' + sub, { cancel_at: Math.floor(plan.monthly.cancelAtMs / 1000), proration_behavior: 'none' }); }
 		catch (e) { problems.push('Could not set the plan end date in Stripe: ' + e.message); }
 	}
-	var monthly = !!sub, through = monthly ? 0 : plan.periods - 1;
+	var monthly = row.payment === 'monthly' && plan.monthly.mode === 'subscription', through = monthly ? 0 : plan.periods - 1;
 	var toBook = plan.sessions.filter(function (s) { return s.period <= through; });
 	try {
 		var booked = bookSessions_(row, toBook, null);

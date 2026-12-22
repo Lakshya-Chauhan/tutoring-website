@@ -37,11 +37,12 @@
 		if (name === 'calendly.event_type_viewed' && !seen.view) { seen.view = 1; ev('consult_calendar_view'); }
 		if (name === 'calendly.date_and_time_selected' && !seen.time) { seen.time = 1; ev('consult_time_selected'); }
 		if (name === 'calendly.event_scheduled') {
-			var p = e.data.payload || {}, id = window.LCId('C'), value = window.Core ? Core.CONSULT_VALUE : 500;
+			var p = e.data.payload || {}, id = window.LCId('C');
+			// No dollar value: a booking's worth isn't known until the family signs (recorded later as
+			// "Consultation client signed" from the Consultations sheet)
 			ev('calendly_booking');
-			ev('generate_lead', { currency: 'USD', value: value, lead_source: 'consultation', consult_id: id });
-			// Google Ads: the consultation ID is the order ID, so its value can be updated later with the real outcome
-			gtag('event', 'conversion', { send_to: window.Core ? Core.ADS.consult : 'AW-18617309839/IXpSCKWv58sdEI-1tq1F', value: value, currency: 'USD', transaction_id: id });
+			ev('generate_lead', { lead_source: 'consultation', consult_id: id });
+			gtag('event', 'conversion', { send_to: window.Core ? Core.ADS.consult : 'AW-18617309839/IXpSCKWv58sdEI-1tq1F', transaction_id: id });
 			// Log it in the consultations sheet with where the visitor came from
 			var api = document.body.getAttribute('data-api');
 			if (api) {

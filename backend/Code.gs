@@ -256,14 +256,13 @@
 	};
 	// Google Ads conversion actions (account 993-258-3062)
 	C.ADS = {
-		consult: 'AW-18617309839/IXpSCKWv58sdEI-1tq1F',     // "Calendly booking (Ads tag)": a booked consultation
+		consult: 'AW-18617309839/IXpSCKWv58sdEI-1tq1F',     // "Calendly booking (Ads tag)": a booked consultation (no value)
 		consultName: 'Calendly booking (Ads tag)',
 		enroll: 'AW-18617309839/422gCIWq59EdEI-1tq1F'       // "Online enrollment": a paid online enrollment
 	};
 	// The value of an enrollment for analytics and Google Ads: what the family pays over the plan.
 	// Month-to-month plans count their first 3 months.
 	C.ESTIMATED_ONGOING_MONTHS = 3;
-	C.CONSULT_VALUE = 500;   // estimated value of a booked consultation until its real outcome is entered
 	C.planValue = function (plan, payment) {
 		var m = plan.monthly;
 		if (payment === 'upfront' && plan.upfront) return plan.upfront.total;

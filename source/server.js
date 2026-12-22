@@ -613,15 +613,16 @@ function renew_(r) {
 
 /* -------------------------------------------------------------------- consultations and their value
    Every consultation booked on the website is logged in the "Consultations" tab with where the visitor
-   came from. When you know how it turned out, set Outcome (and Value for a signed client). Every 15
-   minutes this fills in the parent's details from the Calendly calendar event and rewrites the
-   "Google Ads value updates" tab, which Google Ads imports daily to replace the consultation's estimated
-   value ($500) with the real one: the client's value if they signed, $0 if not, or removes it for a
-   no-show or spam. Google accepts these updates for 54 days after the booking. */
-var CONSULT_TAB = 'Consultations', ADS_TAB = 'Google Ads value updates';
+   came from (Google Ads click ID, campaign, keyword). When you know how it turned out, set Outcome, and
+   Value for a signed client. Every 15 minutes this fills in the parent's details from the Calendly event
+   and rewrites a separate spreadsheet, "Google Ads import: signed consultations (automatic)", which
+   Google Ads reads daily: each signed client who came from an ad becomes a "Consultation client signed"
+   conversion worth what you entered. */
+var CONSULT_TAB = 'Consultations';
 var CONSULT_COLS = ['Consultation ID', 'Booked (Pacific)', 'Consultation time (Pacific)', 'Parent', 'Emails', 'Source', 'Campaign', 'Keyword',
-	'Google click ID', 'Page', 'Calendly event', 'Outcome', 'Value ($)', 'Outcome recorded', 'Value for Google Ads', 'Notes'];
+	'Google click ID', 'Page', 'Calendly event', 'Outcome', 'Value ($)', 'Outcome recorded', 'Google Ads', 'Notes'];
 var OUTCOMES = ['Pending', 'Signed', 'Not signed', 'No-show or spam'];
+var SIGNED_CONVERSION = 'Consultation client signed';
 function cleanAttr_(a) {
 	var out = {};
 	if (!a || typeof a !== 'object') return out;
@@ -642,8 +643,8 @@ function consultSheet_() {
 	sh.getRange('B2:C1000').setNumberFormat('ddd mmm d, yyyy h:mm am/pm');
 	sh.getRange('N2:N1000').setNumberFormat('ddd mmm d, yyyy h:mm am/pm');
 	[120, 160, 170, 150, 220, 110, 160, 140, 140, 80, 110, 130, 90, 160, 140, 220].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
-	sh.getRange('L1').setNote('Set when you know the outcome. Signed: also enter the client\'s value in Value ($), such as the plan total. Not signed: value becomes $0. No-show or spam: removed from Google Ads.');
-	sh.getRange('M1').setNote('For a signed client: what they\'re paying you (for example the full plan price). You can change it later; Google Ads gets the new value.');
+	sh.getRange('L1').setNote('Set when you know the outcome. For Signed, also enter the client\'s value in Value ($).');
+	sh.getRange('M1').setNote('For a signed client: what they\'re paying you, such as the full plan price. Enter the final number: Google Ads takes the value once, the day after you mark Signed.');
 	return sh;
 }
 function apiConsult_(b) {
@@ -660,6 +661,9 @@ function apiConsult_(b) {
 		var source = a.gclid || a.gbraid || a.wbraid ? 'Google Ads' : (a.utm_source || (a.referrer ? hostOf_(a.referrer) : 'Direct or unknown'));
 		sh.appendRow([id, new Date(), '', '', '', source, a.utm_campaign || '', a.utm_term || '', a.gclid || a.gbraid || a.wbraid || '',
 			String(b.page || '').slice(0, 30), uuid, 'Pending', '', '', '', '']);
+		var r = sh.getLastRow();
+		sh.getRange(r, 2, 1, 2).setNumberFormat('ddd mmm d, yyyy h:mm am/pm');
+		sh.getRange(r, 14).setNumberFormat('ddd mmm d, yyyy h:mm am/pm');
 	} finally { lock.releaseLock(); }
 	return { ok: true };
 }
@@ -677,8 +681,21 @@ function calendlyEvent_(item) {
 	var start = item.start && (item.start.dateTime || item.start.date);
 	return { name: String(item.summary || '').replace(/ and Lakshya Chauhan$/, ''), emails: emails.join(', '), start: start ? new Date(start) : '' };
 }
+function adsImportSheet_() {
+	var props = PropertiesService.getScriptProperties(), id = props.getProperty('ADS_IMPORT_ID'), ss = null;
+	if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
+	if (!ss) {
+		ss = SpreadsheetApp.create('Google Ads import: signed consultations (automatic)');
+		ss.getSheets()[0].setName('Conversions');
+		props.setProperty('ADS_IMPORT_ID', ss.getId());
+	}
+	return ss.getSheets()[0];
+}
 function syncConsultations_() {
 	var sh = consultSheet_(), last = sh.getLastRow(), now = Date.now();
+	sh.getRange(1, 1, 1, CONSULT_COLS.length).setValues([CONSULT_COLS]);
+	sh.getRange('L1').setNote('Set when you know the outcome. For Signed, also enter the client\'s value in Value ($).');
+	sh.getRange('M1').setNote('For a signed client: what they\'re paying you, such as the full plan price. Enter the final number: Google Ads takes the value once, the day after you mark Signed.');
 	var rows = last > 1 ? sh.getRange(2, 1, last - 1, CONSULT_COLS.length).getValues() : [];
 	var byUuid = {};
 	rows.forEach(function (r) { if (r[10]) byUuid[r[10]] = true; });
@@ -695,39 +712,37 @@ function syncConsultations_() {
 	} while (token);
 	var events = {};
 	found.forEach(function (f) { events[f.uuid] = f.item; });
-	var changed = false;
 	rows.forEach(function (r) {
 		// 1. fill in the parent's details
 		var ev = r[10] && events[r[10]];
-		if (ev && (!r[3] || !r[2])) { var d = calendlyEvent_(ev); r[2] = d.start; r[3] = d.name; r[4] = d.emails; changed = true; }
-		// 2. record when an outcome is set or changed (Google needs a new time for each update)
-		var booked = r[1] instanceof Date ? r[1].getTime() : Date.parse(r[1]);
-		var want = r[11] === 'Signed' && +r[12] > 0 ? Core.money(+r[12]) : r[11] === 'Not signed' ? '$0' : r[11] === 'No-show or spam' ? 'Removed' : '';
-		if (want && want !== r[14] && r[0] && now >= booked + 25 * 3600000) { r[13] = new Date(now); r[14] = want; changed = true; }
-		else if (!want && r[14]) { r[14] = ''; r[13] = ''; changed = true; }
+		if (ev && (!r[3] || !r[2])) { var d = calendlyEvent_(ev); r[2] = d.start; r[3] = d.name; r[4] = d.emails; }
+		// 2. when the outcome was first recorded (the conversion time Google Ads gets; it stays fixed)
+		var done = r[11] && r[11] !== 'Pending';
+		if (done && !r[13]) r[13] = new Date(now);
+		if (!done) r[13] = '';
+		// 3. what Google Ads gets
+		r[14] = r[11] !== 'Signed' ? '' : !(+r[12] > 0) ? 'Enter the value to send it' : r[8] ? 'Sent daily as ' + Core.money(+r[12]) : 'No ad click on record';
 	});
-	// 3. consultations booked straight through Calendly (not on the website) still get a row, without Google Ads updates
+	// 4. consultations booked straight through Calendly (not on the website) still get a row
 	Object.keys(events).forEach(function (uuid) {
 		if (byUuid[uuid]) return;
 		var it = events[uuid], d = calendlyEvent_(it);
-		rows.push(['', new Date(it.created), d.start, d.name, d.emails, 'Calendly (not tracked on the website)', '', '', '', '', uuid, 'Pending', '', '', '', 'Booked outside website tracking, so Google Ads can\'t be updated for this one.']);
-		changed = true;
+		rows.push(['', new Date(it.created), d.start, d.name, d.emails, 'Calendly (not tracked on the website)', '', '', '', '', uuid, 'Pending', '', '', '', 'Booked outside website tracking, so there is no ad click to credit.']);
 	});
-	if (changed && rows.length) sh.getRange(2, 1, rows.length, CONSULT_COLS.length).setValues(rows);
-	// 4. the tab Google Ads imports
-	var ss = sh.getParent(), ads = ss.getSheetByName(ADS_TAB) || ss.insertSheet(ADS_TAB);
-	var out = [['Parameters:TimeZone=' + CONFIG.TZ, '', '', '', '', ''], ['Order ID', 'Conversion Name', 'Adjustment Time', 'Adjustment Type', 'Adjusted Value', 'Adjusted Value Currency']];
+	if (rows.length) sh.getRange(2, 1, rows.length, CONSULT_COLS.length).setValues(rows);
+	// 5. the spreadsheet Google Ads imports: signed clients who came from an ad
+	var out = [['Google Click ID', 'Conversion Name', 'Conversion Time', 'Conversion Value', 'Conversion Currency', 'Order ID']];
 	rows.forEach(function (r) {
-		if (!r[0] || !r[13] || !r[14]) return;
-		var booked = r[1] instanceof Date ? r[1].getTime() : Date.parse(r[1]);
-		if (now - booked > 54 * DAY_MS) return;   // too late for Google to accept
-		var t = Utilities.formatDate(r[13] instanceof Date ? r[13] : new Date(r[13]), CONFIG.TZ, 'yyyy-MM-dd HH:mm:ss');
-		if (r[14] === 'Removed') out.push([r[0], Core.ADS.consultName, t, 'RETRACT', '', '']);
-		else out.push([r[0], Core.ADS.consultName, t, 'RESTATE', r[14] === '$0' ? 0 : +r[12], 'USD']);
+		if (r[11] !== 'Signed' || !(+r[12] > 0) || !r[8] || !r[13]) return;
+		var t = Utilities.formatDate(r[13] instanceof Date ? r[13] : new Date(r[13]), CONFIG.TZ, 'yyyy-MM-dd HH:mm:ssZ');
+		out.push([String(r[8]), SIGNED_CONVERSION, t, String(+r[12]), 'USD', String(r[0] || '')]);
 	});
-	ads.clearContents();
-	ads.getRange(1, 1, Math.max(out.length, 50), 6).setNumberFormat('@');
-	ads.getRange(1, 1, out.length, 6).setValues(out.map(function (r) { return r.map(String); }));
+	var imp = adsImportSheet_();
+	imp.clearContents();
+	imp.getRange(1, 1, Math.max(out.length, 50), 6).setNumberFormat('@');
+	imp.getRange(1, 1, out.length, 6).setValues(out);
+	var old = sh.getParent().getSheetByName('Google Ads value updates');
+	if (old) sh.getParent().deleteSheet(old);
 }
 
 /* -------------------------------------------------------------------- storage (a Google Sheet) */
@@ -818,6 +833,7 @@ function checkSetup() {
 	try {
 		syncConsultations_();
 		console.log('Consultations tab: ' + consultSheet_().getParent().getUrl() + '#gid=' + consultSheet_().getSheetId() + ' (' + (consultSheet_().getLastRow() - 1) + ' rows)');
+		console.log('Google Ads import sheet: ' + adsImportSheet_().getParent().getUrl());
 	} catch (e) { console.log('Consultations tab: ' + (e.message || e)); }
 	console.log('Sheet: https://docs.google.com/spreadsheets/d/' + prop_('SHEET_ID'));
 	console.log('Triggers: ' + ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', '));

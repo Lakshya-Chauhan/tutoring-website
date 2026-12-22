@@ -81,14 +81,14 @@
 		return C.money(m.dueNow) + ' today for month 1, then ' + laterCharges(p) + (m.total ? '. Total ' + C.money(m.total) : '. Cancel with 14 days\' notice');
 	}
 	// Pay option cards: a big headline price like the price calculator, with the details underneath.
-	function priceBlock(big, per, lines, total) {
+	function priceBlock(big, per, lines, save) {
 		return '<span class="en-big">' + big + (per ? '<span class="per">' + per + '</span>' : '') + '</span>'
 			+ lines.map(function (l) { return '<span class="en-ln">' + l + '</span>'; }).join('')
-			+ (total ? '<span class="en-sp"></span><span class="en-tot">' + total + '</span>' : '');
+			+ (save ? '<span class="en-sp"></span><span class="en-tot en-save">' + save + '</span>' : '');
 	}
 	function monthlyCard(p) {
 		var m = p.monthly, before = p.kind === 'test' ? ' before test day' : '';
-		if (!m.recurring) return priceBlock(C.money(m.total), '', ['for all ' + C.hoursText(p.hours) + before], 'Charged today');
+		if (!m.recurring) return priceBlock(C.money(m.total), '', ['for all ' + C.hoursText(p.hours) + before]);
 		// group back-to-back months that cost the same: e.g. $640 for 2 months, then $160 for month 3
 		var runs = [];
 		m.months.forEach(function (x, k) {
@@ -101,19 +101,18 @@
 		var lines = [];
 		if (p.kind === 'ongoing') {
 			lines.push('month to month');
-			if (runs[0] !== head) lines.push('first month ' + C.money(runs[0].amount) + ' (' + C.hoursText(runs[0].hours) + ')');
-			return priceBlock(C.money(head.amount), '/mo', lines, 'Cancel with 14 days\' notice');
+			if (runs[0] !== head) lines.push('first month ' + C.money(runs[0].amount));
+			return priceBlock(C.money(head.amount), '/mo', lines);
 		}
 		lines.push(head.first === 1 ? 'for ' + head.n + (head.n === 1 ? ' month' : ' months') : 'for ' + span(head));
 		runs.forEach(function (r) {
 			if (r === head) return;
-			var detail = r.full ? '' : ' (' + C.hoursText(r.hours) + (r.first + r.n - 1 === m.months.length ? before : '') + ')';
-			lines.push((r.first > head.first ? 'then ' : 'plus ') + C.money(r.amount) + (r.n === 1 ? ' for ' : '/mo for ') + span(r) + detail);
+			lines.push((r.first > head.first ? 'then ' : 'plus ') + C.money(r.amount) + (r.n === 1 ? ' for ' : '/mo for ') + span(r));
 		});
-		return priceBlock(C.money(head.amount), '/mo', lines, 'Total ' + C.money(m.total) + '<span class="en-ln">month 1 charged today</span>');
+		return priceBlock(C.money(head.amount), '/mo', lines);
 	}
 	function upfrontCard(p) {
-		return priceBlock(C.money(p.upfront.total), '', ['once, for all ' + C.hoursText(p.hours), 'about $' + p.upfront.perHour + '/hr'], 'You save ' + C.money(p.upfront.saves));
+		return priceBlock(C.money(p.upfront.total), '', ['once'], 'You save ' + C.money(p.upfront.saves));
 	}
 	function dueToday(p) {
 		var m = p.monthly, first = m.months[0];

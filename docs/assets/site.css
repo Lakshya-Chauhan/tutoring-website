@@ -361,3 +361,5 @@ html{scroll-padding-top:76px}
 .en-opt .en-sp{display:block;flex:1 0 .55em;min-height:.55em}
 .en-opt .en-tot{margin-top:0}
 .en-opt .en-tot .en-ln{margin-top:.1em}
+.en-opt .en-save{color:#2E7D4F;font-weight:400}
+.en-opt.on .en-save{color:#2E7D4F}

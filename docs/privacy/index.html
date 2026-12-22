@@ -23,8 +23,9 @@
 <script>
 /* Google Analytics + Google Ads. Only runs on the live domain, so previews and local copies send nothing.
    Your own devices: open any page once with ?internal=1 and that browser is marked as yours (?internal=0 undoes it).
-   Marked browsers are tagged traffic_type=internal for Google Analytics' internal-traffic filter, and send nothing
-   to Google Ads, so your own test bookings and enrollments never count as ad conversions. */
+   Marked browsers don't load Google's tags at all, so your own visits, test bookings and test enrollments never
+   show up in Analytics or count as Google Ads conversions. (Analytics' Internal Traffic filter, which drops
+   anything tagged traffic_type=internal, stays on as a backstop.) */
 window.dataLayer = window.dataLayer || [];
 function gtag() { dataLayer.push(arguments); }
 window.LC_INTERNAL = false;
@@ -39,21 +40,14 @@ window.LC_INTERNAL = false;
 		}
 		window.LC_INTERNAL = localStorage.getItem('lc_internal') === '1';
 	} catch (e) {}
-	// Read by the "LC internal traffic" variable in the Google tag's container (GTM-59W4ZMCX), which adds
-	// traffic_type=internal to every hit, including the automatic page view. Analytics' Internal Traffic filter drops them.
-	if (window.LC_INTERNAL) window.LC_TRAFFIC_TYPE = 'internal';
+	if (window.LC_INTERNAL) return;
 	var s = document.createElement('script');
 	s.async = true;
 	s.src = 'https://www.googletagmanager.com/gtag/js?id=G-9JPQND9CRB';
 	document.head.appendChild(s);
 	gtag('js', new Date());
-	if (window.LC_INTERNAL) {
-		gtag('set', { traffic_type: 'internal' });  // belt and braces for events sent from the page
-		gtag('config', 'G-9JPQND9CRB');
-	} else {
-		gtag('config', 'G-9JPQND9CRB');
-		gtag('config', 'AW-18617309839');
-	}
+	gtag('config', 'G-9JPQND9CRB');
+	gtag('config', 'AW-18617309839');
 })();
 </script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Privacy Policy", "url": "https://lakshyachauhantutoring.com/privacy/"}</script>

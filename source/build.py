@@ -98,6 +98,7 @@ window.LC_INTERNAL = false;
 	document.head.appendChild(s);
 	gtag('js', new Date());
 	if (window.LC_INTERNAL) {{
+		gtag('set', {{ traffic_type: 'internal' }});  // 'set' is what makes every hit carry tt=internal; a config option alone doesn't
 		gtag('config', 'G-9JPQND9CRB', {{ traffic_type: 'internal' }});
 	}} else {{
 		gtag('config', 'G-9JPQND9CRB');

@@ -46,8 +46,11 @@ window.LC_INTERNAL = false;
 	document.head.appendChild(s);
 	gtag('js', new Date());
 	if (window.LC_INTERNAL) {
-		gtag('set', { traffic_type: 'internal' });  // 'set' is what makes every hit carry tt=internal; a config option alone doesn't
-		gtag('config', 'G-9JPQND9CRB', { traffic_type: 'internal' });
+		// 'set' makes every hit carry tt=internal. The tag's automatic page view goes out before 'set' applies,
+		// so it's turned off here and sent by hand.
+		gtag('set', { traffic_type: 'internal' });
+		gtag('config', 'G-9JPQND9CRB', { traffic_type: 'internal', send_page_view: false });
+		gtag('event', 'page_view', { traffic_type: 'internal' });
 	} else {
 		gtag('config', 'G-9JPQND9CRB');
 		gtag('config', 'AW-18617309839');

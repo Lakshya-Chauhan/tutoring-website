@@ -24,3 +24,9 @@
 - Billing > Subscriptions and emails: turn on emails about upcoming renewals and failed payments.
 - Customer portal: turn it on, so renewal emails include a link to update the card or cancel.
 - Emails: turn on receipts for successful payments.
+
+## Consultations and their value in Google Ads
+- Every consultation booked on the website is logged in the **Consultations** tab of "Website enrollments", with the Google Ads click ID, campaign and keyword. Consultations booked straight through Calendly are added too (without ad data).
+- After a consultation, set **Outcome**. For **Signed**, also enter **Value ($)**, such as the plan total.
+- Every 15 minutes the back office rewrites the spreadsheet "Google Ads import: signed consultations (automatic)". Google Ads (Tools → Data manager → Google Sheets connection) imports it daily between 6 and 7 PM Eastern as the **Consultation client signed** conversion. Only clients who came from an ad click can be sent, and each value is taken once, so enter the final number.
+- Google Ads conversion actions: "Calendly booking (Ads tag)" (a booked consultation, $500 estimate), "Online enrollment" (a paid enrollment at its plan value), "Consultation client signed" (imported, real value).

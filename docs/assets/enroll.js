@@ -1,11 +1,12 @@
 /* Lakshya Chauhan Tutoring: online enrollment.
-   Steps: student, classes per week, available times, best schedule (picked by the back office),
+   Steps: student, hours per week, available times, best schedule (planned by the back office around
+   Lakshya's calendar first, then the family's times),
    agreement + Stripe payment, then confirmation. Uses Core (core.js) for prices and the agreement. */
 (function () {
 	'use strict';
 	var root = document.getElementById('enroll');
 	if (!root || !window.Core) return;
-	var C = window.Core, API = root.getAttribute('data-api') || '', KEY = 'lc_enroll_v1';
+	var C = window.Core, API = root.getAttribute('data-api') || '', KEY = 'lc_enroll_v2';
 	var STEPS = ['Student', 'Plan', 'Times', 'Schedule', 'Sign & pay'];
 	var cfg = null, busy = false, err = '';
 
@@ -14,7 +15,7 @@
 	var S = load() || fresh();
 	function fresh() {
 		return { step: 1, subject: null, testId: '', months: 3, ongoing: false, course: '', need: 'keepup', grade: '', current: '', target: '', studentName: '',
-			perWeek: 0, startDate: '', familyTz: guessTz(), avail: {}, options: null, optionIdx: 0, payment: 'monthly', planNowMs: 0,
+			hours: 0, startDate: '', familyTz: guessTz(), avail: {}, options: null, optionIdx: 0, payment: 'monthly', planNowMs: 0,
 			parentName: '', parentEmail: '', parentPhone: '', studentEmail: '', notes: '', signedName: '', isGuardian: false, agreeTerms: false, shareResults: false, agreementOverride: '' };
 	}
 	function save() { try { sessionStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
@@ -29,7 +30,7 @@
 	}
 	function payload(extra) {
 		var b = { subject: S.subject, testId: S.testId || null, months: S.months, ongoing: S.ongoing, course: S.course, need: S.need, grade: S.grade,
-			current: S.current, target: S.target, studentName: S.studentName, perWeek: S.perWeek, startDate: S.startDate, familyTz: S.familyTz, avail: S.avail };
+			current: S.current, target: S.target, studentName: S.studentName, hoursPerWeek: S.hours, startDate: S.startDate, familyTz: S.familyTz, avail: S.avail };
 		for (var k in extra) b[k] = extra[k];
 		return b;
 	}
@@ -41,7 +42,15 @@
 	function chosenPlan() {
 		var o = chosen();
 		if (!o) return null;
-		return C.buildPlan({ subject: S.subject, testId: S.testId || null, months: S.months, ongoing: S.ongoing, slots: o.slots, startDate: S.startDate, nowMs: S.planNowMs });
+		return planOf(o);
+	}
+	function planOf(o) {
+		return C.planFromSessions({ subject: S.subject, testId: S.testId || null, months: S.months, ongoing: S.ongoing, hoursPerWeek: S.hours, startDate: S.startDate, nowMs: S.planNowMs }, o.template, o.sessions);
+	}
+	function lengthsText(tpl) {
+		var lens = tpl.map(function (x) { return x.dur; });
+		if (lens.every(function (x) { return x === lens[0]; })) return lens.length + (lens.length === 1 ? ' session' : ' sessions') + ' of ' + C.hoursText(lens[0] / 60);
+		return lens.length + ' sessions (' + lens.map(function (x) { return C.hoursText(x / 60); }).join(' and ') + ')';
 	}
 	function recommendation() {
 		var t = S.testId ? C.test(S.testId) : null;
@@ -55,27 +64,27 @@
 			+ '<button type="button" class="en-btn" data-act="next"' + (nextDisabled ? ' disabled' : '') + '>' + nextLabel + '</button></div>';
 	}
 	function planSummary(p) {
-		if (p.kind === 'test') return p.hours + ' classes, ' + C.shortDate(p.firstDate) + ' to ' + C.shortDate(p.lastDate) + ' (test day ' + C.monthDay(p.testDate) + '): ' + p.monthly.months.map(function (x) { return x.classes; }).join(' + ') + ' by month';
-		if (p.kind === 'months') return p.hours + ' classes over ' + p.periods + (p.periods === 1 ? ' month' : ' months') + ', starting ' + C.shortDate(p.firstDate);
-		return (4 * p.perWeek) + ' classes a month, starting ' + C.shortDate(p.firstDate) + ', month to month';
+		if (p.kind === 'test') return C.hoursText(p.hours) + ', ' + C.shortDate(p.firstDate) + ' to ' + C.shortDate(p.lastDate) + ' (test day ' + C.monthDay(p.testDate) + ')';
+		if (p.kind === 'months') return C.hoursText(p.hours) + ' over ' + p.periods + (p.periods === 1 ? ' month' : ' months') + ', starting ' + C.shortDate(p.firstDate);
+		return (4 * p.hoursPerWeek) + ' hours a month, starting ' + C.shortDate(p.firstDate) + ', month to month';
 	}
 	function laterCharges(p) {
 		var m = p.monthly;
 		if (p.kind === 'ongoing') return C.money(m.fee) + ' the day before each new month';
 		return m.months.slice(1).map(function (x) {
-			return C.money(x.amount) + ' on ' + C.monthDay(x.chargeDate) + (x.full ? '' : ' (' + x.classes + (x.classes === 1 ? ' class' : ' classes') + ' before test day)');
+			return C.money(x.amount) + ' on ' + C.monthDay(x.chargeDate) + (x.full ? '' : ' (' + C.hoursText(x.hours) + (p.kind === 'test' ? ' before test day)' : ')'));
 		}).join(', ');
 	}
 	function monthlyText(p) {
 		var m = p.monthly;
-		if (!m.recurring) return C.money(m.total) + ' today for all ' + p.hours + ' classes';
+		if (!m.recurring) return C.money(m.total) + ' today for all ' + C.hoursText(p.hours);
 		return C.money(m.dueNow) + ' today for month 1, then ' + laterCharges(p) + (m.total ? '. Total ' + C.money(m.total) : '. Cancel with 14 days\' notice');
 	}
 	function dueToday(p) {
 		var m = p.monthly, first = m.months[0];
-		if (S.payment === 'upfront') return { now: p.upfront.total, text: C.money(p.upfront.total) + ' today, paid in full for all ' + p.hours + ' classes.' };
-		if (!m.recurring) return { now: m.total, text: C.money(m.total) + ' today for all ' + p.hours + ' classes' + (p.testDate ? ' before test day' : '') + '.' };
-		var text = C.money(m.dueNow) + ' today for month 1 (' + first.classes + ' classes, ' + C.monthDay(first.start) + ' to ' + C.monthDay(first.end) + '). Then ' + laterCharges(p) + ', charged automatically.';
+		if (S.payment === 'upfront') return { now: p.upfront.total, text: C.money(p.upfront.total) + ' today, paid in full for all ' + C.hoursText(p.hours) + '.' };
+		if (!m.recurring) return { now: m.total, text: C.money(m.total) + ' today for all ' + C.hoursText(p.hours) + (p.testDate ? ' before test day' : '') + '.' };
+		var text = C.money(m.dueNow) + ' today for month 1 (' + C.hoursText(first.hours) + ', ' + C.monthDay(first.start) + ' to ' + C.monthDay(first.end) + '). Then ' + laterCharges(p) + ', charged automatically.';
 		if (p.kind === 'test') text += ' Charges stop at test day. Total: ' + C.money(m.total) + '.';
 		else if (p.kind === 'months') text += ' Total: ' + C.money(m.total) + ' over ' + p.periods + ' months.';
 		else text += ' Month to month; cancel with 14 days\' notice.';
@@ -149,15 +158,16 @@
 		return '';
 	}
 
-	/* step 2: classes per week */
+	/* step 2: hours per week */
 	function step2() {
 		if (!S.startDate) S.startDate = cfg.minStartDate;
-		var rec = recommendation(), pw = S.perWeek || rec.perWeek;
-		var h = ['<h2 class="en-h">How many classes a week?</h2><p class="en-sub">Each class is one hour, one-on-one over Google Meet.</p>'];
-		h.push('<div class="en-rec"><span class="en-lbl">My recommendation</span><p><strong>' + rec.perWeek + (rec.perWeek === 1 ? ' class' : ' classes') + ' a week.</strong> ' + e(rec.reason) + '</p></div>');
-		h.push('<div class="en-cards c3" role="radiogroup" aria-label="Classes per week">' + [1, 2, 3].map(function (n) {
-			return opt('data-perweek="' + n + '" role="radio" aria-checked="' + (pw === n ? 'true' : 'false') + '"',
-				(rec.perWeek === n ? '<span class="en-badge">Recommended</span>' : '') + '<span class="t1">' + C.TIERS[n] + '</span><span class="t2">' + n + (n === 1 ? ' class' : ' classes') + ' a week</span><span class="t3">$' + C.RATES[n] + '/hr</span><span class="t2">' + C.money(C.monthlyFee(n)) + ' a month</span>', pw === n);
+		var rec = recommendation(), hw = S.hours || rec.hoursPerWeek;
+		var h = ['<h2 class="en-h">How many hours a week?</h2><p class="en-sub">One-on-one over Google Meet. Sessions run 1 to 2 hours, and I\'ll split your weekly hours into sessions that fit both our schedules.</p>'];
+		h.push('<div class="en-rec"><span class="en-lbl">My recommendation</span><p><strong>' + C.hoursText(rec.hoursPerWeek) + ' a week.</strong> ' + e(rec.reason) + '</p></div>');
+		h.push('<div class="en-cards c3" role="radiogroup" aria-label="Hours per week">' + [1, 2, 3].map(function (n) {
+			var split = n === 1 ? 'One 1-hour session' : n === 2 ? 'Two 1-hour sessions or one 2-hour' : 'Two 90-minute sessions, or three shorter';
+			return opt('data-hours="' + n + '" role="radio" aria-checked="' + (hw === n ? 'true' : 'false') + '"',
+				(rec.hoursPerWeek === n ? '<span class="en-badge">Recommended</span>' : '') + '<span class="t1">' + C.TIERS[n] + '</span><span class="t2">' + C.hoursText(n) + ' a week</span><span class="t3">$' + C.RATES[n] + '/hr</span><span class="t2">' + C.money(C.monthlyFee(n)) + ' a month</span><span class="t2 en-split">' + split + '</span>', hw === n);
 		}).join('') + '</div>');
 		h.push('<p class="en-note">Paying upfront saves $5 an hour on plans over 8 hours. You\'ll see your exact dates and price after we find your times.</p>');
 		h.push(nav('Back', 'Continue'));
@@ -181,7 +191,7 @@
 	}
 	function step3() {
 		var g = gridInfo(), h = ['<h2 class="en-h">When can ' + e(S.studentName.split(' ')[0] || 'your student') + ' meet?</h2>'
-			+ '<p class="en-sub">Tap every hour that works. Tap again to mark a top choice (★). The more times you mark, the better the schedule I can find.</p>'];
+			+ '<p class="en-sub">Tap every hour that works. Tap again to mark a top choice (★). Mark more than you need: when my calendar is busy one week, I move that session to another time you marked.</p>'];
 		var tzs = US_TZ.slice();
 		if (!tzs.some(function (x) { return x[0] === S.familyTz; })) tzs.push([S.familyTz, S.familyTz.replace(/_/g, ' ')]);
 		h.push('<div class="en-row">' + field('Your time zone', '<select id="en-tz" data-bind="familyTz">' + tzs.map(function (x) { return '<option value="' + x[0] + '"' + (S.familyTz === x[0] ? ' selected' : '') + '>' + e(x[1]) + (x[0].indexOf('/') > 0 && x[1].indexOf('/') < 0 ? ' time' : '') + '</option>'; }).join('') + '</select>', 'en-tz')
@@ -201,10 +211,11 @@
 		h.push(grid.join(''));
 		var days = {}, hours = 0;
 		Object.keys(S.avail).forEach(function (k) { if (S.avail[k] && g.enabled[k]) { days[k.split('-')[0]] = 1; hours++; } });
-		var nd = Object.keys(days).length, need = S.perWeek;
+		var nd = Object.keys(days).length, needDays = S.hours === 3 ? 2 : 1, ready = nd >= needDays && hours >= S.hours;
 		h.push('<p class="en-legend"><span class="sw ok"></span>Works <span class="sw best"></span>Top choice <span class="sw off"></span>I\'m not teaching then</p>');
-		h.push('<p class="en-count">' + hours + (hours === 1 ? ' hour' : ' hours') + ' marked on ' + nd + (nd === 1 ? ' day' : ' days') + '. ' + (nd < need ? 'Mark times on at least ' + need + ' different days.' : 'Looks good.') + '</p>');
-		h.push(nav('Back', 'Find my schedule', nd < need));
+		h.push('<p class="en-count">' + hours + (hours === 1 ? ' hour' : ' hours') + ' marked on ' + nd + (nd === 1 ? ' day' : ' days') + '. '
+			+ (ready ? (hours < 2 * S.hours ? 'Marking a few more times gives me room to work around my calendar.' : 'Looks good.') : 'Mark at least ' + C.hoursText(S.hours) + (needDays > 1 ? ' on ' + needDays + ' different days' : '') + '.') + '</p>');
+		h.push(nav('Back', 'Find my schedule', !ready));
 		return h.join('');
 	}
 	function quickFill(kind) {
@@ -218,27 +229,32 @@
 
 	/* step 4: the schedule found by the back office */
 	function step4() {
-		if (busy) return '<h2 class="en-h">Finding the best times…</h2><p class="en-sub">Checking your times against my calendar and lining up classes so they\'re spread across the week.</p><div class="en-spin" aria-hidden="true"></div>';
+		if (busy) return '<h2 class="en-h">Finding the best times…</h2><p class="en-sub">Checking every week against my calendar first, then fitting sessions into your times.</p><div class="en-spin" aria-hidden="true"></div>';
 		var opts = S.options || [];
-		if (!opts.length) return '<h2 class="en-h">No matching times yet</h2><p class="en-sub">I couldn\'t find ' + S.perWeek + ' weekly ' + (S.perWeek === 1 ? 'time' : 'times') + ' that fit both our schedules. Try marking more hours or days, choosing fewer classes a week, or a later start date.</p><p class="en-sub">Or <a href="../#book">book a free consultation</a> and we\'ll sort it out together.</p>' + nav('Change my times', 'Try again');
-		var h = ['<h2 class="en-h">Your weekly schedule</h2><p class="en-sub">I picked these from your times, my calendar, and what works best for learning: classes spread across the week, at the same time each day where possible.</p>'];
+		if (!opts.length) return '<h2 class="en-h">No matching times yet</h2><p class="en-sub">I couldn\'t fit ' + C.hoursText(S.hours) + ' a week into both our schedules. Try marking more hours or days, choosing fewer hours a week, or a later start date.</p><p class="en-sub">Or <a href="../#book">book a free consultation</a> and we\'ll sort it out together.</p>' + nav('Change my times', 'Try again');
+		var h = ['<h2 class="en-h">Your weekly schedule</h2><p class="en-sub">I planned these around my calendar first, then your times, keeping sessions spread across the week at the same time each day where possible.</p>'];
 		opts.forEach(function (o, i) {
-			var p = C.buildPlan({ subject: S.subject, testId: S.testId || null, months: S.months, ongoing: S.ongoing, slots: o.slots, startDate: S.startDate, nowMs: S.planNowMs });
+			var p = planOf(o), moved = p.moved;
 			h.push('<button type="button" class="en-sched' + (S.optionIdx === i ? ' on' : '') + '" data-option="' + i + '" aria-pressed="' + (S.optionIdx === i ? 'true' : 'false') + '">'
 				+ '<span class="en-tag' + (i ? ' alt' : '') + '">' + (i ? 'Also works' : 'Best fit') + '</span>'
-				+ '<span class="when">' + e(C.scheduleText(o.slots, S.startDate, S.familyTz)) + '</span>'
-				+ '<span class="meta">First class ' + e(C.sessionLabel(p.sessions[0].ms, S.familyTz)) + '<br>' + e(planSummary(p)) + '</span></button>');
+				+ '<span class="when">' + e(C.templateText(o.template, S.startDate, S.familyTz)) + '</span>'
+				+ '<span class="meta">' + e(lengthsText(o.template)) + ' a week. First session ' + e(C.sessionLabel(p.sessions[0].ms, S.familyTz, p.sessions[0].dur)) + '<br>' + e(planSummary(p))
+				+ (moved ? '<br>' + moved + (moved === 1 ? ' session moves' : ' sessions move') + ' to another time in its week (holidays, test day, or my calendar)' : '')
+				+ (p.shortWeeks ? '<br><b>' + p.shortWeeks + (p.shortWeeks === 1 ? ' week has' : ' weeks have') + ' fewer than ' + C.hoursText(S.hours) + '</b> because none of your times were free. You\'re only charged for the hours scheduled.' : '') + '</span></button>');
 		});
 		var p = chosenPlan();
 		if (S.payment === 'upfront' && !p.upfront) S.payment = 'monthly';
 		h.push('<span class="en-lbl en-gap">How would you like to pay?</span><div class="en-cards c2" role="radiogroup" aria-label="Payment">'
 			+ opt('data-pay="monthly" role="radio" aria-checked="' + (S.payment === 'monthly') + '"', '<span class="t1">' + (p.monthly.recurring ? 'Pay monthly' : 'Pay now') + '</span><span class="t2">' + e(monthlyText(p)) + '</span>', S.payment === 'monthly')
 			+ (p.upfront
-				? opt('data-pay="upfront" role="radio" aria-checked="' + (S.payment === 'upfront') + '"', '<span class="t1">Pay upfront</span><span class="t2">' + C.money(p.upfront.total) + ' once for all ' + p.hours + ' classes, about $' + p.upfront.perHour + '/hr. Save ' + C.money(p.upfront.saves) + '</span>', S.payment === 'upfront')
+				? opt('data-pay="upfront" role="radio" aria-checked="' + (S.payment === 'upfront') + '"', '<span class="t1">Pay upfront</span><span class="t2">' + C.money(p.upfront.total) + ' once for all ' + C.hoursText(p.hours) + ', about $' + p.upfront.perHour + '/hr. Save ' + C.money(p.upfront.saves) + '</span>', S.payment === 'upfront')
 				: opt('data-pay="upfront" disabled', '<span class="t1">Pay upfront</span><span class="t2">' + (p.monthly.recurring ? 'Available for plans over 8 hours' : 'This plan is a single payment already') + '</span>', false))
 			+ '</div>');
-		h.push('<details class="en-dates"><summary>See all ' + p.sessions.length + ' class dates</summary><ul>' + p.sessions.map(function (s) { return '<li>' + e(C.sessionLabel(s.ms, S.familyTz)) + '</li>'; }).join('') + '</ul>'
-			+ (p.kind === 'ongoing' ? '<p class="en-note">Shown: the first month. Classes continue at the same times each month.</p>' : '') + '</details>');
+		h.push('<details class="en-dates"><summary>See all ' + p.sessions.length + ' session dates</summary><ul>' + p.sessions.map(function (x) {
+			return '<li>' + e(C.sessionLabel(x.ms, S.familyTz, x.dur)) + (x.moved ? ' <span class="en-moved">moved this week</span>' : '') + '</li>';
+		}).join('') + '</ul>'
+			+ (p.kind === 'ongoing' ? '<p class="en-note">Shown: the first month. Each later month is planned the same way a few days before it starts.</p>'
+				: p.monthly.recurring && S.payment !== 'upfront' ? '<p class="en-note">Each month\'s times are checked against my calendar again a few days before it starts. If a session clashes, it moves to another time you marked that week.</p>' : '') + '</details>');
 		h.push(nav('Change my times', 'Continue'));
 		return h.join('');
 	}
@@ -266,14 +282,14 @@
 		h.push('<div class="en-row">' + field('Parent or guardian name', '<input id="en-pname" type="text" autocomplete="name" data-bind="parentName" value="' + e(S.parentName) + '">', 'en-pname')
 			+ field('Parent email', '<input id="en-pemail" type="email" autocomplete="email" data-bind="parentEmail" value="' + e(S.parentEmail) + '">', 'en-pemail') + '</div>');
 		h.push('<div class="en-row">' + field('Parent phone <span class="en-opt-l">(optional)</span>', '<input id="en-pphone" type="tel" autocomplete="tel" data-bind="parentPhone" value="' + e(S.parentPhone) + '">', 'en-pphone')
-			+ field('Student email <span class="en-opt-l">(optional, for class invites)</span>', '<input id="en-semail" type="email" data-bind="studentEmail" value="' + e(S.studentEmail) + '">', 'en-semail') + '</div>');
+			+ field('Student email <span class="en-opt-l">(optional, for session invites)</span>', '<input id="en-semail" type="email" data-bind="studentEmail" value="' + e(S.studentEmail) + '">', 'en-semail') + '</div>');
 		h.push(field('Anything I should know? <span class="en-opt-l">(optional)</span>', '<textarea id="en-notes" rows="2" data-bind="notes">' + e(S.notes) + '</textarea>', 'en-notes'));
 		h.push('<span class="en-lbl">Tutoring Services Agreement</span><div class="en-agree" id="en-agree" tabindex="0">' + (S.agreementOverride || C.agreementHtml(agreementData())) + '</div>');
 		h.push(field('Type your full name to sign', '<input id="en-sign" class="en-sig" type="text" autocomplete="off" data-bind="signedName" value="' + e(S.signedName) + '" placeholder="' + e(S.parentName || 'Full name') + '">', 'en-sign'));
 		h.push('<label class="en-check"><input type="checkbox" data-check="isGuardian"' + (S.isGuardian ? ' checked' : '') + '><span>I\'m the student\'s parent or legal guardian.</span></label>');
 		h.push('<label class="en-check"><input type="checkbox" data-check="agreeTerms"' + (S.agreeTerms ? ' checked' : '') + '><span>I\'ve read the Tutoring Services Agreement above and agree to it, including the payment terms.</span></label>');
 		h.push('<label class="en-check"><input type="checkbox" data-check="shareResults"' + (S.shareResults ? ' checked' : '') + '><span>Optional: Lakshya may share my student\'s results publicly, for example on his website.</span></label>');
-		h.push('<div class="en-due"><strong>' + e(C.scheduleText(p.slots, S.startDate, S.familyTz)) + '</strong><br>' + e(due.text) + '</div>');
+		h.push('<div class="en-due"><strong>' + e(C.templateText(p.template, S.startDate, S.familyTz)) + '</strong> (' + e(lengthsText(p.template)) + ' a week)<br>' + e(due.text) + '</div>');
 		h.push(nav('Back', busy ? 'Opening secure checkout…' : 'Continue to secure payment', busy));
 		return h.join('');
 	}
@@ -293,7 +309,8 @@
 		busy = true; render();
 		var p = chosenPlan(), due = dueToday(p);
 		track('begin_checkout', { currency: 'USD', value: due.now, items: [{ item_name: C.subjectLabel({ subject: S.subject, course: S.course }), quantity: p.hours }] });
-		api(payload({ action: 'checkout', slots: chosen().slots, payment: S.payment, planNowMs: S.planNowMs, parentName: S.parentName, parentEmail: S.parentEmail, parentPhone: S.parentPhone,
+		var o = chosen();
+		api(payload({ action: 'checkout', template: o.template, sessions: o.sessions.map(function (x) { return { ms: x.ms, dur: x.dur, moved: !!x.moved }; }), payment: S.payment, planNowMs: S.planNowMs, parentName: S.parentName, parentEmail: S.parentEmail, parentPhone: S.parentPhone,
 			studentEmail: S.studentEmail, notes: S.notes, signedName: S.signedName, isGuardian: S.isGuardian, agreeTerms: S.agreeTerms, shareResults: S.shareResults, agreementHash: C.hash(html) }))
 			.then(function (r) {
 				if (r.ok && r.url) { S.bookingId = r.bookingId; S.lastDue = due.now; save(); window.location.href = r.url; return; }
@@ -310,10 +327,10 @@
 		if (!t || t.disabled || busy) return;
 		if (t.hasAttribute('data-subject')) {
 			var sub = t.getAttribute('data-subject');
-			if (S.subject !== sub) { S.subject = sub; S.current = S.target = ''; S.perWeek = 0; var tests = C.upcomingTests(sub === 'math' || sub === 'psat' ? 'none' : sub, today()); S.testId = tests.length ? tests[0].id : ''; S.ongoing = false; }
+			if (S.subject !== sub) { S.subject = sub; S.current = S.target = ''; S.hours = 0; var tests = C.upcomingTests(sub === 'math' || sub === 'psat' ? 'none' : sub, today()); S.testId = tests.length ? tests[0].id : ''; S.ongoing = false; }
 			render(); return;
 		}
-		if (t.hasAttribute('data-perweek')) { S.perWeek = +t.getAttribute('data-perweek'); S.options = null; render(); return; }
+		if (t.hasAttribute('data-hours')) { S.hours = +t.getAttribute('data-hours'); S.options = null; render(); return; }
 		if (t.hasAttribute('data-cell')) {
 			var k = t.getAttribute('data-cell'), v = S.avail[k] || 0;
 			v = (v + 1) % 3; if (v) S.avail[k] = v; else delete S.avail[k];
@@ -327,8 +344,8 @@
 		var act = t.getAttribute('data-act');
 		if (act === 'back') { go(S.step - 1); return; }
 		if (act === 'next') {
-			if (S.step === 1) { err = valid1(); if (err) { render(); return; } if (!S.perWeek) S.perWeek = 0; go(2); return; }
-			if (S.step === 2) { if (!S.perWeek) S.perWeek = recommendation().perWeek; go(3); return; }
+			if (S.step === 1) { err = valid1(); if (err) { render(); return; } go(2); return; }
+			if (S.step === 2) { if (!S.hours) S.hours = recommendation().hoursPerWeek; go(3); return; }
 			if (S.step === 3) { go(4); findOptions(); return; }
 			if (S.step === 4) { if (!S.options || !S.options.length) { findOptions(); return; } go(5); return; }
 			if (S.step === 5) { err = valid5(); if (err) { render(); return; } checkout(); return; }
@@ -357,13 +374,13 @@
 		var box = document.getElementById('en-agree'), scroll = box ? box.scrollTop : 0;
 		if (box) { box.innerHTML = C.agreementHtml(agreementData()); box.scrollTop = scroll; }
 		var due = root.querySelector('.en-due');
-		if (due) { var p = chosenPlan(); due.innerHTML = '<strong>' + e(C.scheduleText(p.slots, S.startDate, S.familyTz)) + '</strong><br>' + e(dueToday(p).text); }
+		if (due) { var p = chosenPlan(); due.innerHTML = '<strong>' + e(C.templateText(p.template, S.startDate, S.familyTz)) + '</strong> (' + e(lengthsText(p.template)) + ' a week)<br>' + e(dueToday(p).text); }
 		save();
 	}
 
 	/* -------------------------------------------------------------- return from Stripe */
 	function confirmView(sessionId) {
-		root.innerHTML = '<h2 class="en-h">Finishing your enrollment…</h2><p class="en-sub">Booking your classes and sending the calendar invites. This takes a few seconds.</p><div class="en-spin" aria-hidden="true"></div>';
+		root.innerHTML = '<h2 class="en-h">Finishing your enrollment…</h2><p class="en-sub">Booking your sessions and sending the calendar invites. This takes a few seconds.</p><div class="en-spin" aria-hidden="true"></div>';
 		api(null, 'action=confirm&session_id=' + encodeURIComponent(sessionId)).then(function (r) {
 			if (!r.ok) {
 				root.innerHTML = '<h2 class="en-h">Almost there</h2><p class="en-sub">' + e(r.error || 'Something went wrong.') + '</p><div class="en-nav"><span></span><button type="button" class="en-btn" id="en-retry">Check again</button></div>';
@@ -372,15 +389,15 @@
 			}
 			var b = r.booking, first = (b.studentName || '').split(' ')[0];
 			var prep = b.subject === 'math' ? 'Send me the current unit, the textbook if there is one, and any upcoming test dates.'
-				: 'Before the first class, have ' + e(first) + ' take a full-length practice test' + (b.subject === 'act' ? ' (an official ACT practice test)' : ' in the Bluebook app') + ' and send me the score report.';
+				: 'Before the first session, have ' + e(first) + ' take a full-length practice test' + (b.subject === 'act' ? ' (an official ACT practice test)' : ' in the Bluebook app') + ' and send me the score report.';
 			root.innerHTML = '<h2 class="en-h">You\'re enrolled!</h2>'
-				+ '<p class="en-sub">Thank you. ' + e(first) + '\'s classes are booked' + (b.status === 'NEEDS_ATTENTION' ? ', and I\'ll follow up personally to finish a couple of details' : '') + '.</p>'
-				+ '<div class="en-due"><strong>' + e(b.schedule) + '</strong><br>First class: ' + e(b.firstClass) + '<br>Plan: ' + e(b.priceText)
-				+ (b.meetLink ? '<br>Google Meet: <a href="' + e(b.meetLink) + '">' + e(b.meetLink.replace('https://', '')) + '</a> (same link every week)' : '') + '</div>'
+				+ '<p class="en-sub">Thank you. ' + e(first) + '\'s sessions are booked' + (b.status === 'NEEDS_ATTENTION' ? ', and I\'ll follow up personally to finish a couple of details' : '') + '.</p>'
+				+ '<div class="en-due"><strong>' + e(b.schedule) + '</strong><br>First session: ' + e(b.firstClass) + '<br>Plan: ' + e(b.priceText)
+				+ (b.meetLink ? '<br>Google Meet: <a href="' + e(b.meetLink) + '">' + e(b.meetLink.replace('https://', '')) + '</a> (same link for every session)' : '') + '</div>'
 				+ '<h3 class="en-h3">What happens next</h3><div class="list"><ul>'
 				+ '<li><span>Calendar invites and your signed agreement were emailed to <strong>' + e(b.parentEmail) + '</strong>.' + (b.monthly ? ' Each new month\'s invites arrive a few days before it starts.' : '') + '</span></li>'
 				+ '<li><span>' + prep + '</span></li>'
-				+ '<li><span>To cancel or move a class, email me at least 24 hours before it starts.</span></li></ul></div>'
+				+ '<li><span>To cancel or move a session, email me at least 24 hours before it starts.</span></li></ul></div>'
 				+ '<p class="en-sub en-gap">Questions? Email <a href="mailto:lakshya@lakshyachauhantutoring.com">lakshya@lakshyachauhantutoring.com</a>.</p>';
 			var done = 'lc_enrolled_' + sessionId;
 			try { if (!sessionStorage.getItem(done)) { sessionStorage.setItem(done, '1'); track('purchase', { transaction_id: sessionId, currency: 'USD', value: (S && S.lastDue) || 0 }); } sessionStorage.removeItem(KEY); } catch (x) { }
@@ -404,7 +421,8 @@
 			var tests = C.upcomingTests(S.subject === 'math' || S.subject === 'psat' ? 'none' : S.subject, today());
 			S.testId = q.get('test') && C.test(q.get('test')) ? q.get('test') : (tests.length ? tests[0].id : '');
 			if (q.get('months')) S.months = Math.min(6, Math.max(1, +q.get('months') || 3));
-			if (q.get('perWeek')) S.perWeek = Math.min(3, Math.max(1, +q.get('perWeek') || 0));
+			var hq = q.get('hours') || q.get('perWeek');
+			if (hq) S.hours = Math.min(3, Math.max(1, +hq || 0));
 			if (q.get('pay') === 'upfront') S.payment = 'upfront';
 		}
 	}

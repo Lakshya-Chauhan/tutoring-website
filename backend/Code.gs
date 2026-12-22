@@ -1367,7 +1367,7 @@ function deleteTestConsultations() {
 function hostOf_(u) { return (String(u).match(/^https?:\/\/([^\/]+)/) || [])[1] || 'Referral'; }
 function calendlyEvent_(item) {
 	// details of a consultation from the event Calendly put on your calendar
-	var me = Session.getEffectiveUser().getEmail();
+	var me = Core.TUTOR.email;
 	var emails = (item.attendees || []).filter(function (x) { return !x.self && x.email !== me; }).map(function (x) { return x.email; });
 	var start = item.start && (item.start.dateTime || item.start.date);
 	return { name: String(item.summary || '').replace(/ and Lakshya Chauhan$/, ''), emails: emails.join(', '), start: start ? new Date(start) : '' };

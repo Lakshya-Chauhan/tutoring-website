@@ -80,6 +80,41 @@
 		if (!m.recurring) return C.money(m.total) + ' today for all ' + C.hoursText(p.hours);
 		return C.money(m.dueNow) + ' today for month 1, then ' + laterCharges(p) + (m.total ? '. Total ' + C.money(m.total) : '. Cancel with 14 days\' notice');
 	}
+	// Pay option cards: a big headline price like the price calculator, with the details underneath.
+	function priceBlock(big, per, lines, total) {
+		return '<span class="en-big">' + big + (per ? '<span class="per">' + per + '</span>' : '') + '</span>'
+			+ lines.map(function (l) { return '<span class="en-ln">' + l + '</span>'; }).join('')
+			+ (total ? '<span class="en-sp"></span><span class="en-tot">' + total + '</span>' : '');
+	}
+	function monthlyCard(p) {
+		var m = p.monthly, before = p.kind === 'test' ? ' before test day' : '';
+		if (!m.recurring) return priceBlock(C.money(m.total), '', ['for all ' + C.hoursText(p.hours) + before], 'Charged today');
+		// group back-to-back months that cost the same: e.g. $640 for 2 months, then $160 for month 3
+		var runs = [];
+		m.months.forEach(function (x, k) {
+			var r = runs[runs.length - 1];
+			if (r && r.amount === x.amount) r.n++;
+			else runs.push({ amount: x.amount, first: k + 1, n: 1, hours: x.hours, full: x.full });
+		});
+		var head = runs.filter(function (r) { return r.amount === m.fee; })[0] || runs[0];
+		function span(r) { return r.n === 1 ? 'month ' + r.first : 'months ' + r.first + '–' + (r.first + r.n - 1); }
+		var lines = [];
+		if (p.kind === 'ongoing') {
+			lines.push('month to month');
+			if (runs[0] !== head) lines.push('first month ' + C.money(runs[0].amount) + ' (' + C.hoursText(runs[0].hours) + ')');
+			return priceBlock(C.money(head.amount), '/mo', lines, 'Cancel with 14 days\' notice');
+		}
+		lines.push(head.first === 1 ? 'for ' + head.n + (head.n === 1 ? ' month' : ' months') : 'for ' + span(head));
+		runs.forEach(function (r) {
+			if (r === head) return;
+			var detail = r.full ? '' : ' (' + C.hoursText(r.hours) + (r.first + r.n - 1 === m.months.length ? before : '') + ')';
+			lines.push((r.first > head.first ? 'then ' : 'plus ') + C.money(r.amount) + (r.n === 1 ? ' for ' : '/mo for ') + span(r) + detail);
+		});
+		return priceBlock(C.money(head.amount), '/mo', lines, 'Total ' + C.money(m.total) + '<span class="en-ln">month 1 charged today</span>');
+	}
+	function upfrontCard(p) {
+		return priceBlock(C.money(p.upfront.total), '', ['once, for all ' + C.hoursText(p.hours), 'about $' + p.upfront.perHour + '/hr'], 'You save ' + C.money(p.upfront.saves));
+	}
 	function dueToday(p) {
 		var m = p.monthly, first = m.months[0];
 		if (S.payment === 'upfront') return { now: p.upfront.total, text: C.money(p.upfront.total) + ' today, paid in full for all ' + C.hoursText(p.hours) + '.' };
@@ -245,9 +280,9 @@
 		var p = chosenPlan();
 		if (S.payment === 'upfront' && !p.upfront) S.payment = 'monthly';
 		h.push('<span class="en-lbl en-gap">How would you like to pay?</span><div class="en-cards c2" role="radiogroup" aria-label="Payment">'
-			+ opt('data-pay="monthly" role="radio" aria-checked="' + (S.payment === 'monthly') + '"', '<span class="t1">' + (p.monthly.recurring ? 'Pay monthly' : 'Pay now') + '</span><span class="t2">' + e(monthlyText(p)) + '</span>', S.payment === 'monthly')
+			+ opt('data-pay="monthly" role="radio" aria-checked="' + (S.payment === 'monthly') + '" aria-label="' + e((p.monthly.recurring ? 'Pay monthly: ' : 'Pay now: ') + monthlyText(p)) + '"', '<span class="t1">' + (p.monthly.recurring ? 'Pay monthly' : 'Pay now') + '</span>' + monthlyCard(p), S.payment === 'monthly')
 			+ (p.upfront
-				? opt('data-pay="upfront" role="radio" aria-checked="' + (S.payment === 'upfront') + '"', '<span class="t1">Pay upfront</span><span class="t2">' + C.money(p.upfront.total) + ' once for all ' + C.hoursText(p.hours) + ', about $' + p.upfront.perHour + '/hr. Save ' + C.money(p.upfront.saves) + '</span>', S.payment === 'upfront')
+				? opt('data-pay="upfront" role="radio" aria-checked="' + (S.payment === 'upfront') + '" aria-label="' + e('Pay upfront: ' + C.money(p.upfront.total) + ' once for all ' + C.hoursText(p.hours) + ', save ' + C.money(p.upfront.saves)) + '"', '<span class="t1">Pay upfront</span>' + upfrontCard(p), S.payment === 'upfront')
 				: opt('data-pay="upfront" disabled', '<span class="t1">Pay upfront</span><span class="t2">' + (p.monthly.recurring ? 'Available for plans over 8 hours' : 'This plan is a single payment already') + '</span>', false))
 			+ '</div>');
 		h.push('<details class="en-dates"><summary>See all ' + p.sessions.length + ' session dates</summary><ul>' + p.sessions.map(function (x) {

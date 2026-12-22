@@ -350,3 +350,14 @@ html{scroll-padding-top:76px}
 /* hours-per-week plans */
 .en-opt .en-split{font-size:.82em;color:#6B6B6B;margin-top:.35em}
 .en-moved{display:inline-block;font-size:.78em;color:#1F7F7B;background:#E8F5F4;border-radius:1em;padding:.1em .55em;margin-left:.3em}
+.en-opt .en-big{display:block;font-size:1.65em;font-weight:400;line-height:1.1;margin:.35em 0 .3em;color:#1C1C1C}
+.en-opt .en-big .per{font-size:.55em;color:#6B6B6B;margin-left:.1em}
+.en-opt.on .en-big{color:#1F7F7B}
+.en-opt .en-ln{display:block;font-size:.8em;color:#6B6B6B;margin-top:.15em}
+.en-opt .en-tot{display:block;font-size:.78em;color:#1C1C1C;margin-top:.55em;padding-top:.5em;border-top:1px solid #E6E6E6}
+.en-opt.on .en-tot{border-top-color:#BFE3E1}
+@media (max-width:480px){.en-opt .en-big{font-size:1.45em}}
+.en-cards.c2 .en-opt{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
+.en-opt .en-sp{display:block;flex:1 0 .55em;min-height:.55em}
+.en-opt .en-tot{margin-top:0}
+.en-opt .en-tot .en-ln{margin-top:.1em}

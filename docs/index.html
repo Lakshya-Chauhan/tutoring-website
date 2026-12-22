@@ -39,17 +39,17 @@ window.LC_INTERNAL = false;
 		}
 		window.LC_INTERNAL = localStorage.getItem('lc_internal') === '1';
 	} catch (e) {}
+	// Read by the "LC internal traffic" variable in the Google tag's container (GTM-59W4ZMCX), which adds
+	// traffic_type=internal to every hit, including the automatic page view. Analytics' Internal Traffic filter drops them.
+	if (window.LC_INTERNAL) window.LC_TRAFFIC_TYPE = 'internal';
 	var s = document.createElement('script');
 	s.async = true;
 	s.src = 'https://www.googletagmanager.com/gtag/js?id=G-9JPQND9CRB';
 	document.head.appendChild(s);
 	gtag('js', new Date());
 	if (window.LC_INTERNAL) {
-		// 'set' makes every hit carry tt=internal. The tag's automatic page view goes out before 'set' applies,
-		// so it's turned off here and sent by hand.
-		gtag('set', { traffic_type: 'internal' });
-		gtag('config', 'G-9JPQND9CRB', { traffic_type: 'internal', send_page_view: false });
-		gtag('event', 'page_view', { traffic_type: 'internal' });
+		gtag('set', { traffic_type: 'internal' });  // belt and braces for events sent from the page
+		gtag('config', 'G-9JPQND9CRB');
 	} else {
 		gtag('config', 'G-9JPQND9CRB');
 		gtag('config', 'AW-18617309839');

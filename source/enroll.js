@@ -456,7 +456,7 @@
 				var tid = b.bookingId || sessionId;
 				track('purchase', { transaction_id: tid, currency: 'USD', value: b.value, payment_type: b.payment, first_payment: b.paidToday, subject: b.subject,
 					items: [{ item_id: b.subject + '-' + b.hoursPerWeek + 'h', item_name: b.subjectLabel, item_category: b.kind, item_variant: b.payment, price: b.value, quantity: 1 }] });
-				if (typeof gtag === 'function') gtag('event', 'conversion', { send_to: C.ADS.enroll, value: b.value, currency: 'USD', transaction_id: tid });
+				if (typeof gtag === 'function' && !window.LC_INTERNAL) gtag('event', 'conversion', { send_to: C.ADS.enroll, value: b.value, currency: 'USD', transaction_id: tid });
 			}
 		}).catch(function () {
 			root.innerHTML = '<h2 class="en-h">Almost there</h2><p class="en-sub">Your payment went through, but this page couldn\'t confirm the booking. It will finish on its own within 15 minutes and you\'ll get an email. Questions? Email lakshya@lakshyachauhantutoring.com.</p>';

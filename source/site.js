@@ -42,11 +42,11 @@
 			// "Consultation client signed" from the Consultations sheet)
 			ev('calendly_booking');
 			ev('generate_lead', { lead_source: 'consultation', consult_id: id });
-			gtag('event', 'conversion', { send_to: window.Core ? Core.ADS.consult : 'AW-18617309839/IXpSCKWv58sdEI-1tq1F', transaction_id: id });
+			if (!window.LC_INTERNAL) gtag('event', 'conversion', { send_to: window.Core ? Core.ADS.consult : 'AW-18617309839/IXpSCKWv58sdEI-1tq1F', transaction_id: id });
 			// Log it in the consultations sheet with where the visitor came from
 			var api = document.body.getAttribute('data-api');
 			if (api) {
-				var body = JSON.stringify({ action: 'consult', consultId: id, eventUri: (p.event || {}).uri || '', inviteeUri: (p.invitee || {}).uri || '', page: page, attr: attr || {}, tz: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || '' });
+				var body = JSON.stringify({ action: 'consult', consultId: id, eventUri: (p.event || {}).uri || '', inviteeUri: (p.invitee || {}).uri || '', page: window.LC_INTERNAL ? 'test' : page, attr: attr || {}, tz: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || '' });
 				try { fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, keepalive: true }); } catch (err) { /* the booking itself is safe in Calendly */ }
 			}
 		}

@@ -21,18 +21,35 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;0,700;0,900;1,900&amp;display=swap">
 <link rel="stylesheet" href="../assets/site.css">
 <script>
-/* Google Analytics + Google Ads. Only runs on the live domain, so previews and local copies send nothing. */
+/* Google Analytics + Google Ads. Only runs on the live domain, so previews and local copies send nothing.
+   Your own devices: open any page once with ?internal=1 and that browser is marked as yours (?internal=0 undoes it).
+   Marked browsers are tagged traffic_type=internal for Google Analytics' internal-traffic filter, and send nothing
+   to Google Ads, so your own test bookings and enrollments never count as ad conversions. */
 window.dataLayer = window.dataLayer || [];
 function gtag() { dataLayer.push(arguments); }
+window.LC_INTERNAL = false;
 (function () {
 	if (!/(^|\.)lakshyachauhantutoring\.com$/.test(location.hostname)) return;
+	try {
+		var m = /[?&]internal=([01])(&|$)/.exec(location.search);
+		if (m) {
+			if (m[1] === '1') localStorage.setItem('lc_internal', '1'); else localStorage.removeItem('lc_internal');
+			var q = location.search.replace(/([?&])internal=[01](&|$)/, function (a, p, e) { return e ? p : ''; }).replace(/[?&]$/, '');
+			history.replaceState(null, '', location.pathname + q + location.hash);
+		}
+		window.LC_INTERNAL = localStorage.getItem('lc_internal') === '1';
+	} catch (e) {}
 	var s = document.createElement('script');
 	s.async = true;
 	s.src = 'https://www.googletagmanager.com/gtag/js?id=G-9JPQND9CRB';
 	document.head.appendChild(s);
 	gtag('js', new Date());
-	gtag('config', 'G-9JPQND9CRB');
-	gtag('config', 'AW-18617309839');
+	if (window.LC_INTERNAL) {
+		gtag('config', 'G-9JPQND9CRB', { traffic_type: 'internal' });
+	} else {
+		gtag('config', 'G-9JPQND9CRB');
+		gtag('config', 'AW-18617309839');
+	}
 })();
 </script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Privacy Policy", "url": "https://lakshyachauhantutoring.com/privacy/"}</script>

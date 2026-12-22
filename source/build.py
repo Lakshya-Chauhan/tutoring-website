@@ -161,7 +161,7 @@ def page_html(p):
     r = rel(depth)
     key = p["key"]
     cal_url = CAL + "?utm_source=website&utm_content=" + key
-    parts = [head(p, depth), f'<body data-page="{key}">', '<div class="site-wrapper"><main class="site-main"><div class="inner">']
+    parts = [head(p, depth), f'<body data-page="{key}" data-api="{ENROLL_API}">', '<div class="site-wrapper"><main class="site-main"><div class="inner">']
     # Top bar on every page: the Enroll pill is always visible; consult and price buttons join it after
     # the visitor scrolls past the calendar and the calculator on pages that have them.
     here = key == "enroll"

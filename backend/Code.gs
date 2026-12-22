@@ -254,6 +254,22 @@
 		plan.upfront = up && m.total - up > 0 ? { total: up, perHour: Math.round(up / hours), saves: Math.round((m.total - up) * 100) / 100 } : null;
 		return plan;
 	};
+	// Google Ads conversion actions (account 993-258-3062)
+	C.ADS = {
+		consult: 'AW-18617309839/IXpSCKWv58sdEI-1tq1F',     // "Calendly booking (Ads tag)": a booked consultation
+		consultName: 'Calendly booking (Ads tag)',
+		enroll: 'AW-18617309839/422gCIWq59EdEI-1tq1F'       // "Online enrollment": a paid online enrollment
+	};
+	// The value of an enrollment for analytics and Google Ads: what the family pays over the plan.
+	// Month-to-month plans count their first 3 months.
+	C.ESTIMATED_ONGOING_MONTHS = 3;
+	C.CONSULT_VALUE = 500;   // estimated value of a booked consultation until its real outcome is entered
+	C.planValue = function (plan, payment) {
+		var m = plan.monthly;
+		if (payment === 'upfront' && plan.upfront) return plan.upfront.total;
+		if (plan.kind === 'ongoing') return Math.round((m.dueNow + (C.ESTIMATED_ONGOING_MONTHS - 1) * m.fee) * 100) / 100;
+		return m.total;
+	};
 	C.planName = function (H) { return 'Tutoring: ' + (4 * H) + ' hours a month (' + C.hoursText(H) + ' a week)'; };
 	C.monthLabel = function (plan, x) {
 		var last = x === plan.monthly.months[plan.monthly.months.length - 1];
@@ -726,7 +742,7 @@ var DAY_MS = 86400000;
 var COLS = ['id', 'created', 'status', 'expiresAt', 'parentName', 'parentEmail', 'parentPhone', 'studentName', 'studentEmail',
 	'grade', 'subject', 'course', 'testId', 'current', 'target', 'hoursPerWeek', 'payment', 'familyTz', 'schedule', 'firstDate',
 	'priceText', 'planInput', 'signedName', 'signedAt', 'agreementHash', 'shareResults', 'signedHtml', 'stripeSession',
-	'customer', 'subscription', 'meetLink', 'eventIds', 'scheduledThrough', 'agreementFile', 'flags', 'notes'];
+	'customer', 'subscription', 'meetLink', 'eventIds', 'scheduledThrough', 'agreementFile', 'flags', 'notes', 'attribution'];
 
 // Apps Script's own date formatting, so times match the website exactly
 Core.tzParts = function (ms, tz) {
@@ -753,6 +769,7 @@ function doPost(e) {
 		if (b.action === 'options') out = apiOptions_(b);
 		else if (b.action === 'checkout') out = apiCheckout_(b);
 		else if (b.action === 'release') out = apiRelease_(b);
+		else if (b.action === 'consult') out = apiConsult_(b);
 		else out = { ok: false, error: 'Unknown request.' };
 	} catch (err) { out = fail_(err); }
 	return json_(out);
@@ -837,7 +854,8 @@ function apiCheckout_(b) {
 			testId: plan.testId || '', current: c.current, target: c.target, hoursPerWeek: c.hoursPerWeek, payment: c.payment, familyTz: c.familyTz,
 			schedule: Core.templateText(plan.template, plan.startDate, c.familyTz), firstDate: plan.firstDate, priceText: priceText_(plan, c.payment),
 			planInput: JSON.stringify(input), signedName: c.signedName, signedAt: new Date(now).toISOString(), agreementHash: hash,
-			shareResults: c.shareResults ? 'yes' : 'no', signedHtml: html, stripeSession: session.id, scheduledThrough: '', flags: '', notes: c.notes
+			shareResults: c.shareResults ? 'yes' : 'no', signedHtml: html, stripeSession: session.id, scheduledThrough: '', flags: '', notes: c.notes,
+			attribution: JSON.stringify(cleanAttr_(b.attr))
 		};
 		insertRow_(row);
 		return { ok: true, url: session.url, bookingId: id };
@@ -1235,6 +1253,7 @@ function reconcile() {
 				} else if (r.status === 'CONFIRMED' && r.subscription) renew_(r);
 			} catch (e) { console.error('reconcile ' + r.id + ': ' + (e.stack || e)); }
 		});
+		try { syncConsultations_(); } catch (e) { console.error('consultations: ' + (e.stack || e)); }
 	} finally { lock.releaseLock(); }
 }
 
@@ -1287,6 +1306,125 @@ function renew_(r) {
 	}
 }
 
+/* -------------------------------------------------------------------- consultations and their value
+   Every consultation booked on the website is logged in the "Consultations" tab with where the visitor
+   came from. When you know how it turned out, set Outcome (and Value for a signed client). Every 15
+   minutes this fills in the parent's details from the Calendly calendar event and rewrites the
+   "Google Ads value updates" tab, which Google Ads imports daily to replace the consultation's estimated
+   value ($500) with the real one: the client's value if they signed, $0 if not, or removes it for a
+   no-show or spam. Google accepts these updates for 54 days after the booking. */
+var CONSULT_TAB = 'Consultations', ADS_TAB = 'Google Ads value updates';
+var CONSULT_COLS = ['Consultation ID', 'Booked (Pacific)', 'Consultation time (Pacific)', 'Parent', 'Emails', 'Source', 'Campaign', 'Keyword',
+	'Google click ID', 'Page', 'Calendly event', 'Outcome', 'Value ($)', 'Outcome recorded', 'Value for Google Ads', 'Notes'];
+var OUTCOMES = ['Pending', 'Signed', 'Not signed', 'No-show or spam'];
+function cleanAttr_(a) {
+	var out = {};
+	if (!a || typeof a !== 'object') return out;
+	['gclid', 'gbraid', 'wbraid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'landing', 'referrer'].forEach(function (k) {
+		if (a[k]) out[k] = String(a[k]).replace(/[\u0000-\u001f<>]/g, '').slice(0, 200);
+	});
+	if (+a.ts) out.ts = +a.ts;
+	return out;
+}
+function consultSheet_() {
+	var ss = SpreadsheetApp.openById(prop_('SHEET_ID')), sh = ss.getSheetByName(CONSULT_TAB);
+	if (sh) return sh;
+	sh = ss.insertSheet(CONSULT_TAB, 0);
+	sh.getRange(1, 1, 1, CONSULT_COLS.length).setValues([CONSULT_COLS]).setFontWeight('bold').setBackground('#E9F6F5');
+	sh.setFrozenRows(1);
+	sh.getRange('L2:L1000').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(OUTCOMES, true).setAllowInvalid(false).build());
+	sh.getRange('M2:M1000').setNumberFormat('$#,##0.00');
+	sh.getRange('B2:C1000').setNumberFormat('ddd mmm d, yyyy h:mm am/pm');
+	sh.getRange('N2:N1000').setNumberFormat('ddd mmm d, yyyy h:mm am/pm');
+	[120, 160, 170, 150, 220, 110, 160, 140, 140, 80, 110, 130, 90, 160, 140, 220].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+	sh.getRange('L1').setNote('Set when you know the outcome. Signed: also enter the client\'s value in Value ($), such as the plan total. Not signed: value becomes $0. No-show or spam: removed from Google Ads.');
+	sh.getRange('M1').setNote('For a signed client: what they\'re paying you (for example the full plan price). You can change it later; Google Ads gets the new value.');
+	return sh;
+}
+function apiConsult_(b) {
+	throttle_('consult', 40, 'Too many requests.');
+	var id = String(b.consultId || '');
+	if (!/^C[A-Z0-9]{8,14}$/.test(id)) throw userError_('Bad request.');
+	var uuid = (String(b.eventUri || '').match(/scheduled_events\/([0-9a-f-]{36})/) || [])[1] || '';
+	var a = cleanAttr_(b.attr), sh = consultSheet_();
+	var lock = LockService.getScriptLock();
+	lock.waitLock(10000);
+	try {
+		var last = sh.getLastRow();
+		if (last > 1 && sh.getRange(2, 1, last - 1, 1).getValues().some(function (r) { return r[0] === id; })) return { ok: true };
+		var source = a.gclid || a.gbraid || a.wbraid ? 'Google Ads' : (a.utm_source || (a.referrer ? hostOf_(a.referrer) : 'Direct or unknown'));
+		sh.appendRow([id, new Date(), '', '', '', source, a.utm_campaign || '', a.utm_term || '', a.gclid || a.gbraid || a.wbraid || '',
+			String(b.page || '').slice(0, 30), uuid, 'Pending', '', '', '', '']);
+	} finally { lock.releaseLock(); }
+	return { ok: true };
+}
+function deleteTestConsultations() {
+	// removes rows logged by test bookings (Page = "test")
+	var sh = consultSheet_();
+	for (var i = sh.getLastRow(); i >= 2; i--) if (sh.getRange(i, 10).getValue() === 'test') sh.deleteRow(i);
+	syncConsultations_();
+}
+function hostOf_(u) { return (String(u).match(/^https?:\/\/([^\/]+)/) || [])[1] || 'Referral'; }
+function calendlyEvent_(item) {
+	// details of a consultation from the event Calendly put on your calendar
+	var me = Session.getEffectiveUser().getEmail();
+	var emails = (item.attendees || []).filter(function (x) { return !x.self && x.email !== me; }).map(function (x) { return x.email; });
+	var start = item.start && (item.start.dateTime || item.start.date);
+	return { name: String(item.summary || '').replace(/ and Lakshya Chauhan$/, ''), emails: emails.join(', '), start: start ? new Date(start) : '' };
+}
+function syncConsultations_() {
+	var sh = consultSheet_(), last = sh.getLastRow(), now = Date.now();
+	var rows = last > 1 ? sh.getRange(2, 1, last - 1, CONSULT_COLS.length).getValues() : [];
+	var byUuid = {};
+	rows.forEach(function (r) { if (r[10]) byUuid[r[10]] = true; });
+	// Calendly events on your calendar (last 60 days to 120 days ahead)
+	var found = [], token = null;
+	do {
+		var res = Calendar.Events.list(calendarId_(), { q: 'calendly.com/events', singleEvents: true, maxResults: 250, pageToken: token,
+			timeMin: new Date(now - 60 * DAY_MS).toISOString(), timeMax: new Date(now + 120 * DAY_MS).toISOString() });
+		(res.items || []).forEach(function (it) {
+			var m = String(it.description || '').match(/calendly\.com\/events\/([0-9a-f-]{36})/);
+			if (m && it.status !== 'cancelled') found.push({ uuid: m[1], item: it });
+		});
+		token = res.nextPageToken;
+	} while (token);
+	var events = {};
+	found.forEach(function (f) { events[f.uuid] = f.item; });
+	var changed = false;
+	rows.forEach(function (r) {
+		// 1. fill in the parent's details
+		var ev = r[10] && events[r[10]];
+		if (ev && (!r[3] || !r[2])) { var d = calendlyEvent_(ev); r[2] = d.start; r[3] = d.name; r[4] = d.emails; changed = true; }
+		// 2. record when an outcome is set or changed (Google needs a new time for each update)
+		var booked = r[1] instanceof Date ? r[1].getTime() : Date.parse(r[1]);
+		var want = r[11] === 'Signed' && +r[12] > 0 ? Core.money(+r[12]) : r[11] === 'Not signed' ? '$0' : r[11] === 'No-show or spam' ? 'Removed' : '';
+		if (want && want !== r[14] && r[0] && now >= booked + 25 * 3600000) { r[13] = new Date(now); r[14] = want; changed = true; }
+		else if (!want && r[14]) { r[14] = ''; r[13] = ''; changed = true; }
+	});
+	// 3. consultations booked straight through Calendly (not on the website) still get a row, without Google Ads updates
+	Object.keys(events).forEach(function (uuid) {
+		if (byUuid[uuid]) return;
+		var it = events[uuid], d = calendlyEvent_(it);
+		rows.push(['', new Date(it.created), d.start, d.name, d.emails, 'Calendly (not tracked on the website)', '', '', '', '', uuid, 'Pending', '', '', '', 'Booked outside website tracking, so Google Ads can\'t be updated for this one.']);
+		changed = true;
+	});
+	if (changed && rows.length) sh.getRange(2, 1, rows.length, CONSULT_COLS.length).setValues(rows);
+	// 4. the tab Google Ads imports
+	var ss = sh.getParent(), ads = ss.getSheetByName(ADS_TAB) || ss.insertSheet(ADS_TAB);
+	var out = [['Parameters:TimeZone=' + CONFIG.TZ, '', '', '', '', ''], ['Order ID', 'Conversion Name', 'Adjustment Time', 'Adjustment Type', 'Adjusted Value', 'Adjusted Value Currency']];
+	rows.forEach(function (r) {
+		if (!r[0] || !r[13] || !r[14]) return;
+		var booked = r[1] instanceof Date ? r[1].getTime() : Date.parse(r[1]);
+		if (now - booked > 54 * DAY_MS) return;   // too late for Google to accept
+		var t = Utilities.formatDate(r[13] instanceof Date ? r[13] : new Date(r[13]), CONFIG.TZ, 'yyyy-MM-dd HH:mm:ss');
+		if (r[14] === 'Removed') out.push([r[0], Core.ADS.consultName, t, 'RETRACT', '', '']);
+		else out.push([r[0], Core.ADS.consultName, t, 'RESTATE', r[14] === '$0' ? 0 : +r[12], 'USD']);
+	});
+	ads.clearContents();
+	ads.getRange(1, 1, Math.max(out.length, 50), 6).setNumberFormat('@');
+	ads.getRange(1, 1, out.length, 6).setValues(out.map(function (r) { return r.map(String); }));
+}
+
 /* -------------------------------------------------------------------- storage (a Google Sheet) */
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 function sheet_() { return SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName('Bookings'); }
@@ -1312,11 +1450,14 @@ function updateRow_(id, patch) {
 	}
 }
 function publicBooking_(r) {
-	var plan = planOf_(r);
+	var plan = planOf_(r), up = r.payment === 'upfront' && plan.upfront;
 	return {
-		studentName: r.studentName, parentEmail: r.parentEmail, schedule: r.schedule, meetLink: r.meetLink,
+		bookingId: r.id, studentName: r.studentName, parentEmail: r.parentEmail, schedule: r.schedule, meetLink: r.meetLink,
 		firstClass: Core.sessionLabel(plan.sessions[0].ms, r.familyTz, plan.sessions[0].dur), hours: plan.hours, priceText: r.priceText,
-		monthly: !!r.subscription, status: r.status, subject: r.subject
+		monthly: !!r.subscription, status: r.status, subject: r.subject, subjectLabel: Core.subjectLabel(r),
+		// for analytics and Google Ads
+		payment: r.payment, kind: plan.kind, hoursPerWeek: plan.hoursPerWeek,
+		value: Core.planValue(plan, r.payment), paidToday: up ? plan.upfront.total : plan.monthly.dueNow
 	};
 }
 
@@ -1369,6 +1510,10 @@ function checkSetup() {
 		console.log('Calendar ' + k + ': ' + (c.errors && c.errors.length ? 'NOT visible (' + c.errors[0].reason + '). Share free/busy with this account to include it.' + (CONFIG.FALLBACK_BUSY[k] ? ' Using its saved weekly class times meanwhile.' : '') : 'visible, ' + (c.busy || []).length + ' busy blocks in the next 2 weeks'));
 	});
 	sheet_().getRange(1, 1, 1, COLS.length).setValues([COLS]);
+	try {
+		syncConsultations_();
+		console.log('Consultations tab: ' + consultSheet_().getParent().getUrl() + '#gid=' + consultSheet_().getSheetId() + ' (' + (consultSheet_().getLastRow() - 1) + ' rows)');
+	} catch (e) { console.log('Consultations tab: ' + (e.message || e)); }
 	console.log('Sheet: https://docs.google.com/spreadsheets/d/' + prop_('SHEET_ID'));
 	console.log('Triggers: ' + ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', '));
 }

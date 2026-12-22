@@ -10,24 +10,69 @@
 	window.dataLayer = window.dataLayer || [];
 	if (typeof window.gtag !== 'function') { window.gtag = function () { window.dataLayer.push(arguments); }; }
 	var page = document.body.getAttribute('data-page') || 'home';
+	function ev(name, params) { params = params || {}; params.page_subject = page; gtag('event', name, params); }
+	window.LCTrack = ev;
 
-	// A consultation booked in the Calendly calendar
+	// Where the visitor came from: the Google Ads click ID and UTM tags from the landing URL, kept for 90 days
+	// so a consultation or enrollment days later can still be tied to the ad click.
+	var ATTR_KEY = 'lc_attr', attr = null;
+	try {
+		var q = new URLSearchParams(location.search), got = {};
+		['gclid', 'gbraid', 'wbraid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'].forEach(function (k) { if (q.get(k)) got[k] = q.get(k).slice(0, 200); });
+		if (Object.keys(got).length) {
+			got.landing = location.pathname; got.referrer = (document.referrer || '').slice(0, 200); got.ts = Date.now();
+			localStorage.setItem(ATTR_KEY, JSON.stringify(got));
+		}
+		attr = JSON.parse(localStorage.getItem(ATTR_KEY) || 'null');
+		if (attr && Date.now() - attr.ts > 90 * 864e5) { localStorage.removeItem(ATTR_KEY); attr = null; }
+	} catch (e) { attr = null; }
+	window.LCAttr = function () { return attr || {}; };
+	window.LCId = function (prefix) { return prefix + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase(); };
+
+	// The Calendly consultation calendar: each step, then the booking itself
+	var seen = {};
 	window.addEventListener('message', function (e) {
-		if (e.origin !== 'https://calendly.com') return;
-		if (e.data && e.data.event === 'calendly.event_scheduled') {
-			gtag('event', 'calendly_booking', { page_subject: page });
-			gtag('event', 'conversion_event_book_appointment_1');
-			gtag('event', 'conversion', { 'send_to': 'AW-18617309839/IXpSCKWv58sdEI-1tq1F' });
+		if (e.origin !== 'https://calendly.com' || !e.data || typeof e.data.event !== 'string') return;
+		var name = e.data.event;
+		if (name === 'calendly.event_type_viewed' && !seen.view) { seen.view = 1; ev('consult_calendar_view'); }
+		if (name === 'calendly.date_and_time_selected' && !seen.time) { seen.time = 1; ev('consult_time_selected'); }
+		if (name === 'calendly.event_scheduled') {
+			var p = e.data.payload || {}, id = window.LCId('C'), value = window.Core ? Core.CONSULT_VALUE : 500;
+			ev('calendly_booking');
+			ev('generate_lead', { currency: 'USD', value: value, lead_source: 'consultation', consult_id: id });
+			// Google Ads: the consultation ID is the order ID, so its value can be updated later with the real outcome
+			gtag('event', 'conversion', { send_to: window.Core ? Core.ADS.consult : 'AW-18617309839/IXpSCKWv58sdEI-1tq1F', value: value, currency: 'USD', transaction_id: id });
+			// Log it in the consultations sheet with where the visitor came from
+			var api = document.body.getAttribute('data-api');
+			if (api) {
+				var body = JSON.stringify({ action: 'consult', consultId: id, eventUri: (p.event || {}).uri || '', inviteeUri: (p.invitee || {}).uri || '', page: page, attr: attr || {}, tz: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || '' });
+				try { fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, keepalive: true }); } catch (err) { /* the booking itself is safe in Calendly */ }
+			}
 		}
 	});
 
-	// Email link clicks
+	// Clicks: enroll links, consultation buttons, email and phone links
 	document.addEventListener('click', function (e) {
-		var a = e.target.closest && e.target.closest('a');
+		var a = e.target.closest && e.target.closest('a, button');
 		if (!a) return;
-		var href = a.getAttribute('href') || '';
-		if (href.indexOf('mailto:') === 0) gtag('event', 'email_click', { page_subject: page });
+		var href = a.getAttribute('href') || '', where = a.closest('#lcnav') ? 'top_bar' : a.closest('#lcc') ? 'calculator' : a.closest('.cta-enroll') ? 'enroll_banner' : a.closest('.subnav') ? 'menu' : a.closest('footer, .site-footer') ? 'footer' : 'page';
+		if (/(^|\/)enroll\/?(\?|$)/.test(href)) ev('enroll_click', { link_location: where });
+		else if (href.indexOf('#book') >= 0 || a.getAttribute('data-go') === 'book') ev('consult_click', { link_location: where });
+		else if (a.getAttribute('data-go') === 'calc') ev('calculator_click', { link_location: where });
+		else if (href.indexOf('mailto:') === 0) { ev('email_click', { link_location: where }); ev('contact', { method: 'email' }); }
+		else if (href.indexOf('tel:') === 0) ev('contact', { method: 'phone' });
 	});
+
+	// How far down each page people read
+	var marks = [25, 50, 75, 100], hit = {};
+	function depth() {
+		var h = document.documentElement, max = h.scrollHeight - h.clientHeight;
+		if (max <= 0) return;
+		var pct = Math.round(100 * (window.pageYOffset || h.scrollTop) / max);
+		marks.forEach(function (m) { if (pct >= m && !hit[m]) { hit[m] = 1; ev('scroll_depth', { percent_scrolled: m }); } });
+	}
+	var tick = false;
+	window.addEventListener('scroll', function () { if (!tick) { tick = true; setTimeout(function () { tick = false; depth(); }, 400); } }, { passive: true });
 
 	// Old one-page links like lakshyachauhantutoring.com/#privacy
 	if (page === 'home' && location.hash === '#privacy') location.replace('privacy/');
@@ -65,8 +110,13 @@
 	options.forEach(function (o, i) { if ((mode === 'months' && o.months === defMonths) || (mode !== 'months' && o.id === defTest)) def = i; });
 	sel.selectedIndex = def >= 0 ? def : 0;
 
-	var tier = 1, plan = 'monthly', tracked = false;
-	function track() { if (!tracked && typeof gtag === 'function') { tracked = true; gtag('event', 'calculator_used'); } }
+	var tier = 1, plan = 'monthly', tracked = false, lastValue = 0;
+	function track() {
+		if (typeof gtag !== 'function') return;
+		if (!tracked) { tracked = true; gtag('event', 'calculator_used'); }
+		clearTimeout(track.t);
+		track.t = setTimeout(function () { if (window.LCTrack) window.LCTrack('calculator_estimate', { plan_tier: TIERS[tier].n, payment: plan, test: mode === 'months' ? 'math-' + (options[+sel.value] || {}).months + 'mo' : ((options[+sel.value] || {}).id || ''), value: lastValue, currency: 'USD' }); }, 1200);
+	}
 	function pick(cls, el) {
 		root.querySelectorAll(cls).forEach(function (x) { var on = x === el; x.classList.toggle('on', on); x.setAttribute('aria-checked', on ? 'true' : 'false'); });
 	}
@@ -101,6 +151,7 @@
 			: C.estimatePlan({ subject: o.k, testId: o.id, hoursPerWeek: k, startDate: start, nowMs: now.getTime() });
 		var m = p.monthly, last = m.months[m.months.length - 1], partial = last && !last.full ? last : null;
 		var fullN = m.months.filter(function (x) { return x.full; }).length, up = p.upfront;
+		lastValue = plan === 'up' && up ? up.total : m.total;
 		if (up) { upSub.innerHTML = 'Save ' + fmt(up.saves) + '<br>' + fmt(up.total) + ' total'; upSub.classList.add('save'); }
 		else { upSub.textContent = 'For plans over 8 hours'; upSub.classList.remove('save'); }
 		if (mode === 'months') {
@@ -130,7 +181,6 @@
 	var calc = document.getElementById('lcc'), cal = document.querySelector('.calendly-inline-widget');
 	var bookBtn = nav.querySelector('[data-go="book"]'), calcBtn = nav.querySelector('[data-go="calc"]');
 	var enroll = nav.querySelector('.lcn-enroll');
-	if (enroll) enroll.addEventListener('click', function () { if (typeof gtag === 'function') gtag('event', 'sticky_nav_click', { nav_target: 'enroll' }); });
 	if (!bookBtn) return;   // pages without the calendar: just the brand and the Enroll pill
 	var phase = -1, TRIGGER = 0.25;
 	function past(el) { if (!el) return false; var r = el.getBoundingClientRect(); return r.top + r.height * TRIGGER < 0; }
@@ -147,7 +197,7 @@
 	window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(function () { ticking = false; update(); }); } }, { passive: true });
 	window.addEventListener('resize', update);
 	function go(el) { if (!el) return; var y = el.getBoundingClientRect().top + window.pageYOffset - nav.offsetHeight - 12; window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' }); }
-	function track(t) { if (typeof gtag === 'function') gtag('event', 'sticky_nav_click', { nav_target: t }); }
+	function track() { /* clicks are recorded by the site-wide click tracking */ }
 	bookBtn.addEventListener('click', function () { go(cal); track('book'); });
 	calcBtn.addEventListener('click', function () { go(calc); track('calculator'); });
 	update();

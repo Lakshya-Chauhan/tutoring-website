@@ -20,7 +20,14 @@
 	}
 	function save() { try { sessionStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
 	function load() { try { var x = JSON.parse(sessionStorage.getItem(KEY) || 'null'); return x && x.step ? x : null; } catch (e) { return null; } }
-	function track(name, params) { if (typeof gtag === 'function') gtag('event', name, params || {}); }
+	function track(name, params) {
+		params = params || {};
+		if (S && S.subject && !params.subject) params.subject = S.subject;
+		if (window.LCTrack) window.LCTrack(name, params); else if (typeof gtag === 'function') gtag('event', name, params);
+	}
+	function items(p, payment) {
+		return [{ item_id: (S.subject || 'tutoring') + '-' + p.hoursPerWeek + 'h', item_name: C.subjectLabel({ subject: S.subject, course: S.course }), item_category: p.kind, item_variant: payment, price: C.planValue(p, payment), quantity: 1 }];
+	}
 	var e = C.esc;
 
 	/* -------------------------------------------------------------- API */
@@ -135,10 +142,12 @@
 			return '<li class="' + cls + '"' + (n === S.step ? ' aria-current="step"' : '') + '><span class="bar"></span>' + s + '</li>';
 		}).join('') + '</ol>');
 		h.push('<div class="en-body">' + [null, step1, step2, step3, step4, step5][S.step]() + '</div>');
+		if (!started) { started = true; track('enroll_start', { entry: location.search ? 'link_with_plan' : 'direct' }); }
 		if (err) h.push('<p class="en-err" role="alert">' + e(err) + '</p>');
 		root.innerHTML = h.join('');
 		root.setAttribute('aria-busy', busy ? 'true' : 'false');
 	}
+	var started = false;
 	function go(step) {
 		err = ''; S.step = step; render();
 		track('enroll_step', { step: step, step_name: STEPS[step - 1] });
@@ -299,7 +308,8 @@
 			if (!r.ok) { err = r.error || 'Something went wrong.'; S.step = 3; render(); return; }
 			S.options = r.options; S.optionIdx = 0; S.planNowMs = r.nowMs; S.agreementOverride = '';
 			render();
-			track('enroll_options', { count: r.options.length });
+			var marked = Object.keys(S.avail).length;
+			track(r.options.length ? 'enroll_options' : 'enroll_no_options', { count: r.options.length, hours_per_week: S.hours, hours_marked: marked, moved: r.options.length ? r.options[0].moved : 0 });
 		}).catch(function () { busy = false; err = 'Couldn\'t reach the scheduler. Check your connection and try again.'; S.step = 3; render(); });
 	}
 
@@ -342,13 +352,16 @@
 		var html = S.agreementOverride || C.agreementHtml(agreementData());
 		busy = true; render();
 		var p = chosenPlan(), due = dueToday(p);
-		track('begin_checkout', { currency: 'USD', value: due.now, items: [{ item_name: C.subjectLabel({ subject: S.subject, course: S.course }), quantity: p.hours }] });
+		var value = C.planValue(p, S.payment);
+		track('begin_checkout', { currency: 'USD', value: value, payment_type: S.payment, due_today: due.now, items: items(p, S.payment) });
 		var o = chosen();
 		api(payload({ action: 'checkout', template: o.template, sessions: o.sessions.map(function (x) { return { ms: x.ms, dur: x.dur, moved: !!x.moved }; }), payment: S.payment, planNowMs: S.planNowMs, parentName: S.parentName, parentEmail: S.parentEmail, parentPhone: S.parentPhone,
-			studentEmail: S.studentEmail, notes: S.notes, signedName: S.signedName, isGuardian: S.isGuardian, agreeTerms: S.agreeTerms, shareResults: S.shareResults, agreementHash: C.hash(html) }))
+			studentEmail: S.studentEmail, notes: S.notes, signedName: S.signedName, isGuardian: S.isGuardian, agreeTerms: S.agreeTerms, shareResults: S.shareResults, agreementHash: C.hash(html),
+			attr: window.LCAttr ? window.LCAttr() : {} }))
 			.then(function (r) {
 				if (r.ok && r.url) { S.bookingId = r.bookingId; S.lastDue = due.now; save(); window.location.href = r.url; return; }
 				busy = false;
+				track('checkout_error', { code: r.code || 'ERROR' });
 				if (r.code === 'AGREEMENT_CHANGED') { S.agreementOverride = r.agreementHtml; S.agreeTerms = false; err = r.error; render(); return; }
 				if (r.code === 'TAKEN' || r.code === 'STALE') { err = r.error; S.step = 4; findOptions(); return; }
 				err = (r.error || 'Something went wrong.') + (r.debug ? ' (Test mode detail: ' + r.debug + ')' : ''); render();
@@ -362,9 +375,9 @@
 		if (t.hasAttribute('data-subject')) {
 			var sub = t.getAttribute('data-subject');
 			if (S.subject !== sub) { S.subject = sub; S.current = S.target = ''; S.hours = 0; var tests = C.upcomingTests(sub === 'math' || sub === 'psat' ? 'none' : sub, today()); S.testId = tests.length ? tests[0].id : ''; S.ongoing = false; }
-			render(); return;
+			render(); track('enroll_select_subject', { subject: sub }); return;
 		}
-		if (t.hasAttribute('data-hours')) { S.hours = +t.getAttribute('data-hours'); S.options = null; render(); return; }
+		if (t.hasAttribute('data-hours')) { S.hours = +t.getAttribute('data-hours'); S.options = null; render(); track('enroll_select_hours', { hours_per_week: S.hours }); return; }
 		if (t.hasAttribute('data-cell')) {
 			var k = t.getAttribute('data-cell'), v = S.avail[k] || 0;
 			v = (v + 1) % 3; if (v) S.avail[k] = v; else delete S.avail[k];
@@ -373,14 +386,18 @@
 			return;
 		}
 		if (t.hasAttribute('data-fill')) { quickFill(t.getAttribute('data-fill')); S.options = null; render(); return; }
-		if (t.hasAttribute('data-option')) { S.optionIdx = +t.getAttribute('data-option'); S.agreementOverride = ''; render(); return; }
-		if (t.hasAttribute('data-pay')) { S.payment = t.getAttribute('data-pay'); S.agreementOverride = ''; render(); return; }
+		if (t.hasAttribute('data-option')) { S.optionIdx = +t.getAttribute('data-option'); S.agreementOverride = ''; render(); track('enroll_select_schedule', { option: S.optionIdx + 1 }); return; }
+		if (t.hasAttribute('data-pay')) { S.payment = t.getAttribute('data-pay'); S.agreementOverride = ''; render(); track('enroll_select_payment', { payment_type: S.payment }); return; }
 		var act = t.getAttribute('data-act');
 		if (act === 'back') { go(S.step - 1); return; }
 		if (act === 'next') {
 			if (S.step === 1) { err = valid1(); if (err) { render(); return; } go(2); return; }
 			if (S.step === 2) { if (!S.hours) S.hours = recommendation().hoursPerWeek; go(3); return; }
-			if (S.step === 3) { go(4); findOptions(); return; }
+			if (S.step === 3) {
+				var days = {}; Object.keys(S.avail).forEach(function (k) { days[k.split('-')[0]] = 1; });
+				track('enroll_availability', { hours_marked: Object.keys(S.avail).length, days_marked: Object.keys(days).length, top_choices: Object.keys(S.avail).filter(function (k) { return S.avail[k] === 2; }).length });
+				go(4); findOptions(); return;
+			}
 			if (S.step === 4) { if (!S.options || !S.options.length) { findOptions(); return; } go(5); return; }
 			if (S.step === 5) { err = valid5(); if (err) { render(); return; } checkout(); return; }
 		}
@@ -433,14 +450,21 @@
 				+ '<li><span>' + prep + '</span></li>'
 				+ '<li><span>To cancel or move a session, email me at least 24 hours before it starts.</span></li></ul></div>'
 				+ '<p class="en-sub en-gap">Questions? Email <a href="mailto:lakshya@lakshyachauhantutoring.com">lakshya@lakshyachauhantutoring.com</a>.</p>';
-			var done = 'lc_enrolled_' + sessionId;
-			try { if (!sessionStorage.getItem(done)) { sessionStorage.setItem(done, '1'); track('purchase', { transaction_id: sessionId, currency: 'USD', value: (S && S.lastDue) || 0 }); } sessionStorage.removeItem(KEY); } catch (x) { }
+			var done = 'lc_enrolled_' + (b.bookingId || sessionId), first = true;
+			try { first = !localStorage.getItem(done); localStorage.setItem(done, '1'); sessionStorage.removeItem(KEY); } catch (x) { }
+			if (first) {
+				var tid = b.bookingId || sessionId;
+				track('purchase', { transaction_id: tid, currency: 'USD', value: b.value, payment_type: b.payment, first_payment: b.paidToday, subject: b.subject,
+					items: [{ item_id: b.subject + '-' + b.hoursPerWeek + 'h', item_name: b.subjectLabel, item_category: b.kind, item_variant: b.payment, price: b.value, quantity: 1 }] });
+				if (typeof gtag === 'function') gtag('event', 'conversion', { send_to: C.ADS.enroll, value: b.value, currency: 'USD', transaction_id: tid });
+			}
 		}).catch(function () {
 			root.innerHTML = '<h2 class="en-h">Almost there</h2><p class="en-sub">Your payment went through, but this page couldn\'t confirm the booking. It will finish on its own within 15 minutes and you\'ll get an email. Questions? Email lakshya@lakshyachauhantutoring.com.</p>';
 		});
 	}
 	function canceledView(id) {
 		if (/^E[a-f0-9]{18}$/.test(id)) api({ action: 'release', bookingId: id }).catch(function () { });
+		track('checkout_canceled');
 		S.agreeTerms = false; save();
 		err = '';
 		root.innerHTML = '<h2 class="en-h">Payment canceled</h2><p class="en-sub">Nothing was charged, and the times you picked were released.</p><div class="en-nav"><a class="en-btn sec" href="../">Back to home</a><button type="button" class="en-btn" id="en-resume">Pick up where I left off</button></div>';

@@ -259,7 +259,7 @@
 		consult: 'AW-18617309839/IXpSCKWv58sdEI-1tq1F',     // "Calendly booking (Ads tag)": a booked consultation (no value)
 		consultName: 'Calendly booking (Ads tag)',
 		enroll: 'AW-18617309839/422gCIWq59EdEI-1tq1F',      // "Online enrollment": a paid 1-on-1 enrollment
-		group: ''                                           // "Group class enrollment": paste its label here once it exists in Google Ads (until then, class sales count under "Online enrollment")
+		group: 'AW-18617309839/lu-mCJOki9cdEI-1tq1F'      // "Group class enrollment": a paid Group SAT Class sign-up
 	};
 	// The value of an enrollment for analytics and Google Ads: what the family pays over the plan.
 	// Month-to-month plans count their first 3 months.

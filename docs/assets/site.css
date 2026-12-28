@@ -363,3 +363,40 @@ html{scroll-padding-top:76px}
 .en-opt .en-tot .en-ln{margin-top:.1em}
 .en-opt .en-save{color:#2E7D4F;font-weight:400}
 .en-opt.on .en-save{color:#2E7D4F}
+
+/* ---------- The Advanced SAT Class page ---------- */
+.cl-h1{font-family:'Fraunces',serif;font-size:clamp(2.7rem,9.5vw,5rem);line-height:1;letter-spacing:-0.02em;font-weight:900;color:#1C1C1C;margin-top:1.5rem!important}
+.cl-h1 span{display:block}
+.cl-h1 .n{font-style:italic;color:#1F7F7B}
+.cl-lead{font-size:1.25em!important;line-height:1.6!important}
+.cl-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.4rem 2rem;margin:2.25rem 0!important}
+.cl-facts>div{border-top:2px solid #1C1C1C;padding-top:.7rem;line-height:1.45}
+.cl-facts strong{display:block;font-size:1.15em;font-weight:700}
+.cl-price{background:#123F3D;color:#FFFFFF;border-radius:14px;padding:1.5rem 1.75rem;display:flex;align-items:center;justify-content:space-between;gap:1.25rem;flex-wrap:wrap;line-height:1.4}
+.cl-price .amt{font-size:3rem;font-weight:900;font-style:italic;line-height:1;margin-right:.6rem}
+.cl-price .btn{background:#FFFFFF;color:#123F3D;font-weight:700;height:3.25rem;line-height:3.25rem}
+.cl-price .btn:hover{background:#33ADA9;color:#0B2B2A}
+.cl-h2{font-family:'Fraunces',serif;font-size:1.6em;font-weight:700;line-height:1.25;color:#1C1C1C;margin-top:3.25rem!important}
+.cl-table{width:100%;border-collapse:collapse;line-height:1.5;font-weight:300}
+.cl-table th,.cl-table td{text-align:left;vertical-align:top;padding:.65rem .75rem .65rem 0;border-bottom:1px solid #E2E2E2}
+.cl-table thead th{font-size:.85em;font-weight:400;color:#6B6B6B}
+.cl-table tbody th{font-weight:400;white-space:nowrap}
+.cl-steps{list-style:none;padding:0;margin-left:0;counter-reset:s;line-height:1.7;font-weight:300}
+.cl-steps li{counter-increment:s;display:flex;gap:1rem;margin-top:1rem}
+.cl-steps li::before{content:counter(s);flex:0 0 auto;width:1.1em;font-size:1.5em;line-height:1.15;font-weight:900;font-style:italic;color:#1F7F7B}
+.cl-steps strong{font-weight:700}
+.cl-teacher{display:flex;align-items:center;gap:1.5rem}
+.cl-teacher .photo{flex:0 0 auto;margin:0}
+.cl-fine{font-size:.85em!important;color:#6B6B6B!important}
+#signup{scroll-margin-top:70px}
+#enroll .cl-first{margin-top:0}
+#enroll .cl-key{background:#E9F6F5;border-radius:12px;padding:.95em 1.15em;margin:0 0 1em;font-size:.95em}
+#enroll .cl-key ul{margin:.4em 0 0;padding-left:1.15em}
+#enroll .cl-set{border:0;margin:0 0 1em;padding:0}
+#enroll .cl-sign{margin-top:1.2em}
+#enroll .cl-nav{justify-content:flex-end}
+#enroll input[type=radio]:focus-visible,#enroll input[type=checkbox]:focus-visible,.en-agree:focus-visible{outline:3px solid rgba(51,173,169,.45);outline-offset:2px}
+#enroll .cl-key strong{font-weight:700}
+#signup .cl-h2+p{margin-top:.75rem}
+@media (max-width:480px){.cl-h1{font-size:min(2.35rem,11.4vw)}.cl-lead{font-size:1.1em!important}}
+@media (max-width:560px){.cl-facts{grid-template-columns:minmax(0,1fr);gap:1.1rem}.cl-price .btn{width:100%;justify-content:center}.cl-teacher{align-items:flex-start}.cl-teacher .photo{width:4.5rem}#enroll .cl-nav .en-btn{width:100%}}

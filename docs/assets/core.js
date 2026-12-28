@@ -683,6 +683,111 @@
 		if (b.subject === 'math') return 'Math tutoring' + (b.course ? ' (' + b.course + ')' : '');
 		return (C.SUBJECTS[b.subject] || {}).label || 'Tutoring';
 	};
+	/* ------------------------------------------------------------ the Advanced SAT Class (a group class)
+	   One place for its dates, price and rules: the page, the agreement and the back office all read these.
+	   Agreement text: keep in sync with the doc "Advanced SAT class: website copy and agreement". */
+	C.CLASS = {
+		id: 'sat-class-2027-03', name: 'Advanced SAT Class', price: 299, seats: 20, min: 3,
+		dates: ['2027-01-10', '2027-01-17', '2027-01-24', '2027-01-31', '2027-02-07', '2027-02-14', '2027-02-21', '2027-02-28'],
+		start: 720, dur: 60,                       // 12:00 to 1:00 PM Pacific
+		closes: '2027-01-08',                      // registration closes at the end of this day (Pacific)
+		infoBy: '2027-01-09',                      // meeting information goes out by the end of this day
+		holdTimes: true                            // keeps private sessions off the class times; set to false if the class doesn't run
+	};
+	C.classClosesMs = function () { return C.zonedToMs(C.addDays(C.CLASS.closes, 1), 0, C.TUTOR_TZ); };
+	C.classSessions = function () { return C.CLASS.dates.map(function (d) { return { ms: C.zonedToMs(d, C.CLASS.start, C.TUTOR_TZ), dur: C.CLASS.dur }; }); };
+	C.CLASS_CONSENT = 'I am the student\'s parent or legal guardian. I have read and agree to the Advanced SAT Class Agreement & Policies, including the one-time payment of $299.00, the no-refund policy, and the recording of classes that Student attends.';
+	C.classAgreementHtml = function (d) {
+		// d: { parentName, parentEmail, parentPhone, studentName, grade, signedName, signedDate, shareResults ('yes' | 'no' | '') }
+		var e = C.esc, day = d.signedDate ? C.monthDay(d.signedDate) + ', ' + d.signedDate.slice(0, 4) : '';
+		function sec(title, list) { return '<h3>' + title + '</h3><ul>' + list.map(function (x) { return '<li><b>' + x[0] + '</b> ' + x[1] + '</li>'; }).join('') + '</ul>'; }
+		var rows = [
+			['Tutor', C.TUTOR.name + ', ' + C.TUTOR.email],
+			['Parent/Guardian', d.parentName || '[Parent/guardian name]'],
+			['Parent email and phone', (d.parentEmail || '[email]') + (d.parentPhone ? ', ' + d.parentPhone : '')],
+			['Student', (d.studentName || '[Student name]') + (d.grade ? ', Grade ' + d.grade : '')],
+			['Schedule', 'Sundays, 12:00 to 1:00 PM Pacific'],
+			['Class dates', 'January 10, 17, 24, and 31; February 7, 14, 21, and 28, 2027'],
+			['Format', 'Live online group class on Google Meet, up to ' + C.CLASS.seats + ' students'],
+			['Price', '$299.00 for all eight classes. All payments are final.']
+		];
+		var h = ['<h2>Advanced SAT Class Agreement &amp; Policies</h2>',
+			'<p>This agreement is between Lakshya Chauhan ("Tutor") and the parent or guardian named below ("Parent") for the enrollment of the student named below ("Student") in the Advanced SAT Class ("Class"). It starts when Parent signs and pays, and ends after the last class. It covers the Class only. Private tutoring needs a separate agreement.</p>',
+			'<h3>Class Details</h3><table class="ag-t"><tbody>' + rows.map(function (r) { return '<tr><th>' + e(r[0]) + '</th><td>' + e(r[1]) + '</td></tr>'; }).join('') + '</tbody></table>',
+			sec('The Class', [
+				['What\'s included.', 'The price covers the eight live classes, the class recordings, all written class materials, and the practice problems and answer keys described below. It does not include private tutoring, SAT registration, or College Board fees.'],
+				['Class structure.', 'Each one-hour class has about 35 minutes of work on 5 to 7 problems on that day\'s topic, then about 25 minutes of discussion of the practice problems from the previous class. In the first class, those 25 minutes are used for additional problems.'],
+				['Optional practice problems.', 'After every class except the last, Tutor will provide practice problems on the topics covered in that class, along with an answer key. Completing them is recommended but not required.'],
+				['Recordings and materials.', 'After each class, Tutor will provide enrolled families with the recording and all class materials, including anything written during class.'],
+				['Who it\'s for.', 'The Class moves quickly and is designed for students scoring about 1350 or higher. Parent is responsible for deciding whether it is a good fit and may ask Tutor for advice before enrolling.'],
+				['Topics.', 'Tutor may change the order or mix of topics to suit the group.'],
+				['No guaranteed outcomes.', 'Tutor does not guarantee any test score, score increase, or admissions result.']]),
+			sec('Payment', [
+				['One payment.', 'Parent pays the full price at sign-up through Stripe\'s secure checkout. There are no automatic or recurring charges.'],
+				['Holding a seat.', 'Student\'s seat is reserved once this agreement is signed and payment is received. Registration closes at 11:59 PM Pacific on January 8, 2027. Students cannot join after that.'],
+				['Fees.', 'Tutor does not add card or processing fees. Any fees charged by Parent\'s own bank or card issuer are Parent\'s responsibility.']]),
+			sec('Cancellations and Refunds', [
+				['All payments are final.', 'Parent may withdraw Student at any time, but Tutor does not give full or partial refunds or credits for any reason. This includes missed classes, schedule conflicts, illness, dissatisfaction, test scores, and removal from the Class.'],
+				['Only exception: minimum enrollment.', 'The Class needs at least 3 registered students when registration closes at 11:59 PM Pacific on January 8, 2027. If fewer than 3 have registered by then, the Class will not run. Tutor will notify Parent by 11:59 PM Pacific on January 9, 2027, and refund Parent\'s full payment.'],
+				['Refund timing.', 'If the Class does not run, Tutor will send the refund to the original payment method through Stripe within 14 days. The card issuer decides when it appears on Parent\'s statement.'],
+				['Legal rights.', 'This section applies to the full extent the law allows. It does not take away any right that the law does not let Parent give up.']]),
+			sec('Attendance and Schedule Changes', [
+				['Missed classes.', 'Classes missed by Student are not refunded, credited, or made up. Student can use the recording and class materials to catch up.'],
+				['If Tutor cancels a class.', 'Tutor will give as much notice as possible and hold a make-up class before March 6, 2027. The make-up will be recorded, and no refund is owed if Student cannot attend it.'],
+				['Technical problems.', 'If a problem with Tutor\'s internet or equipment cuts a class short by 15 minutes or more, Tutor will make up the lost time before March 6, 2027, either live or with a recorded lesson. If the problem is on Student\'s side, the class counts as held.'],
+				['Changes to the SAT.', 'Tutor does not control the SAT schedule. If the College Board moves or cancels a test, the Class continues as planned.']]),
+			sec('Student Conduct', [
+				['Respect.', 'Student agrees to be respectful, stay on topic, and not disrupt the class.'],
+				['Class materials.', 'The recordings, written materials, practice problems, answer keys, and meeting link are for Student\'s use only and may not be shared, posted, or sold.'],
+				['Removal.', 'Tutor may remove a student from a class for disruptive or unsafe behavior. For repeated or serious behavior, Tutor may end Student\'s enrollment after notifying Parent. No refund is owed.']]),
+			sec('Student Safety and Privacy', [
+				['Group setting.', 'Parent understands that other students in the Class can see and hear Student and can see the name Student uses. Student may use a first name only and may keep the camera and microphone off.'],
+				['Adult at home.', 'A parent, guardian, or another adult chosen by Parent should be at home during classes.'],
+				['Communication.', 'Tutor arranges enrollment and billing with Parent. If the Class runs, Tutor will email the meeting information to all registered families by 11:59 PM Pacific on January 9, 2027. When Tutor sends a written message to Student, Tutor will copy Parent. Tutor will not contact Student through private social media messaging.'],
+				['Email privacy.', 'Tutor will not show families\' email addresses to one another in group emails.'],
+				['Classes are recorded.', 'Tutor records every class, including video, audio, chat, and shared screens. By signing, Parent consents to Tutor recording Student and agrees to tell Student that classes are recorded. Tutor will share recordings only with enrolled families and will not post them publicly or use them for marketing without Parent\'s written permission. Parent and Student may not make their own recordings.'],
+				['Confidentiality.', 'Tutor will keep Student\'s scores, learning needs, and contact details confidential and use them only to provide and bill for the Class. The only exceptions are disclosures required by law or needed to protect someone\'s safety.'],
+				['Sharing results.', 'Tutor will not share Student\'s name, scores, or results publicly without Parent\'s written permission. Parent can give or withhold permission at sign-up and can change that choice at any time by email.']]),
+			sec('Legal Terms', [
+				['Independent contractor.', 'Tutor provides services independently and is not an employee, agent, or legal guardian of Student or Parent.'],
+				['Limitation of liability.', 'To the extent the law allows, Tutor\'s total liability for any claim relating to the Class will not exceed the amount Parent paid for it. Neither side is liable for indirect, incidental, or consequential damages.'],
+				['Events outside either side\'s control.', 'Neither side is in breach because of delays or cancellations caused by events outside its reasonable control, such as severe weather or internet or power outages. Cancellations and Refunds and Attendance and Schedule Changes explain what happens to any affected class.'],
+				['Notices.', 'Written notices may be sent by email to the addresses in Class Details.'],
+				['Changes.', 'This document is the full agreement between Parent and Tutor about the Class. Any change must be agreed to by both in writing, and email is sufficient.'],
+				['Governing law.', 'This agreement is governed by the laws of Washington State, without regard to conflict-of-law rules.'],
+				['Severability.', 'If any part of this agreement is found unenforceable, the rest remains in effect.'],
+				['Electronic signature.', 'Parent and Tutor agree that typing a name and checking the agreement box on Tutor\'s website is a valid electronic signature, with the same effect as signing by hand.']]),
+			'<h3>Acceptance and Signature</h3><p>' + e(C.CLASS_CONSENT) + '</p>',
+			'<p>Tutor <b>' + (d.shareResults === 'yes' ? 'may' : d.shareResults === 'no' ? 'may not' : '[may / may not]') + '</b> share Student\'s first name and results publicly, such as on Tutor\'s website.</p>',
+			'<table class="ag-t ag-sig"><thead><tr><th>Role</th><th>Printed name</th><th>Signature</th><th>Date</th></tr></thead><tbody>'
+				+ '<tr><td>Parent/Guardian</td><td>' + e(d.parentName || '') + '</td><td class="sig">' + e(d.signedName || '') + '</td><td>' + e(d.signedName ? day : '') + '</td></tr>'
+				+ '<tr><td>Tutor</td><td>Lakshya Chauhan</td><td class="sig">Lakshya Chauhan</td><td>' + e(day) + '</td></tr></tbody></table>'];
+		return h.join('');
+	};
+	C.cleanClass = function (b) {
+		function s(x, n) { return String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n); }
+		b = b || {};
+		return {
+			studentName: s(b.studentName, 80), studentEmail: s(b.studentEmail, 120).toLowerCase(), grade: s(b.grade, 20), score: s(b.score, 20),
+			parentName: s(b.parentName, 80), parentEmail: s(b.parentEmail, 120).toLowerCase(), parentPhone: s(b.parentPhone, 40),
+			signedName: s(b.signedName, 80), agree: b.agree === true, shareResults: b.shareResults === 'yes' ? 'yes' : b.shareResults === 'no' ? 'no' : '',
+			agreementHash: s(b.agreementHash, 40), notes: s(b.notes, 600)
+		};
+	};
+	C.classProblem = function (c) {
+		// the first thing missing from a sign-up, or '' (same rules on the page and in the back office)
+		function n(x) { return x.toLowerCase().replace(/[^a-z\u00c0-\u024f]+/g, ' ').trim(); }
+		if (!c.studentName) return 'Please enter the student\'s name.';
+		if (!c.grade) return 'Please choose the student\'s grade.';
+		if (c.studentEmail && !C.isEmail(c.studentEmail)) return 'Please check the student email address.';
+		if (!c.parentName) return 'Please enter the parent or guardian\'s name.';
+		if (!C.isEmail(c.parentEmail)) return 'Please enter a valid parent email address.';
+		if (!c.shareResults) return 'Please choose whether I may share your student\'s results.';
+		if (!c.agree) return 'Please check the box to agree to the class agreement.';
+		if (!n(c.signedName) || n(c.signedName) !== n(c.parentName)) return 'Please type your full name exactly as entered above to sign.';
+		return '';
+	};
+
 	C.isEmail = function (x) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(x || ''); };
 
 	if (typeof module !== 'undefined' && module.exports) module.exports = C;

@@ -685,6 +685,111 @@
 		if (b.subject === 'math') return 'Math tutoring' + (b.course ? ' (' + b.course + ')' : '');
 		return (C.SUBJECTS[b.subject] || {}).label || 'Tutoring';
 	};
+	/* ------------------------------------------------------------ the Advanced SAT Class (a group class)
+	   One place for its dates, price and rules: the page, the agreement and the back office all read these.
+	   Agreement text: keep in sync with the doc "Advanced SAT class: website copy and agreement". */
+	C.CLASS = {
+		id: 'sat-class-2027-03', name: 'Advanced SAT Class', price: 299, seats: 20, min: 3,
+		dates: ['2027-01-10', '2027-01-17', '2027-01-24', '2027-01-31', '2027-02-07', '2027-02-14', '2027-02-21', '2027-02-28'],
+		start: 720, dur: 60,                       // 12:00 to 1:00 PM Pacific
+		closes: '2027-01-08',                      // registration closes at the end of this day (Pacific)
+		infoBy: '2027-01-09',                      // meeting information goes out by the end of this day
+		holdTimes: true                            // keeps private sessions off the class times; set to false if the class doesn't run
+	};
+	C.classClosesMs = function () { return C.zonedToMs(C.addDays(C.CLASS.closes, 1), 0, C.TUTOR_TZ); };
+	C.classSessions = function () { return C.CLASS.dates.map(function (d) { return { ms: C.zonedToMs(d, C.CLASS.start, C.TUTOR_TZ), dur: C.CLASS.dur }; }); };
+	C.CLASS_CONSENT = 'I am the student\'s parent or legal guardian. I have read and agree to the Advanced SAT Class Agreement & Policies, including the one-time payment of $299.00, the no-refund policy, and the recording of classes that Student attends.';
+	C.classAgreementHtml = function (d) {
+		// d: { parentName, parentEmail, parentPhone, studentName, grade, signedName, signedDate, shareResults ('yes' | 'no' | '') }
+		var e = C.esc, day = d.signedDate ? C.monthDay(d.signedDate) + ', ' + d.signedDate.slice(0, 4) : '';
+		function sec(title, list) { return '<h3>' + title + '</h3><ul>' + list.map(function (x) { return '<li><b>' + x[0] + '</b> ' + x[1] + '</li>'; }).join('') + '</ul>'; }
+		var rows = [
+			['Tutor', C.TUTOR.name + ', ' + C.TUTOR.email],
+			['Parent/Guardian', d.parentName || '[Parent/guardian name]'],
+			['Parent email and phone', (d.parentEmail || '[email]') + (d.parentPhone ? ', ' + d.parentPhone : '')],
+			['Student', (d.studentName || '[Student name]') + (d.grade ? ', Grade ' + d.grade : '')],
+			['Schedule', 'Sundays, 12:00 to 1:00 PM Pacific'],
+			['Class dates', 'January 10, 17, 24, and 31; February 7, 14, 21, and 28, 2027'],
+			['Format', 'Live online group class on Google Meet, up to ' + C.CLASS.seats + ' students'],
+			['Price', '$299.00 for all eight classes. All payments are final.']
+		];
+		var h = ['<h2>Advanced SAT Class Agreement &amp; Policies</h2>',
+			'<p>This agreement is between Lakshya Chauhan ("Tutor") and the parent or guardian named below ("Parent") for the enrollment of the student named below ("Student") in the Advanced SAT Class ("Class"). It starts when Parent signs and pays, and ends after the last class. It covers the Class only. Private tutoring needs a separate agreement.</p>',
+			'<h3>Class Details</h3><table class="ag-t"><tbody>' + rows.map(function (r) { return '<tr><th>' + e(r[0]) + '</th><td>' + e(r[1]) + '</td></tr>'; }).join('') + '</tbody></table>',
+			sec('The Class', [
+				['What\'s included.', 'The price covers the eight live classes, the class recordings, all written class materials, and the practice problems and answer keys described below. It does not include private tutoring, SAT registration, or College Board fees.'],
+				['Class structure.', 'Each one-hour class has about 35 minutes of work on 5 to 7 problems on that day\'s topic, then about 25 minutes of discussion of the practice problems from the previous class. In the first class, those 25 minutes are used for additional problems.'],
+				['Optional practice problems.', 'After every class except the last, Tutor will provide practice problems on the topics covered in that class, along with an answer key. Completing them is recommended but not required.'],
+				['Recordings and materials.', 'After each class, Tutor will provide enrolled families with the recording and all class materials, including anything written during class.'],
+				['Who it\'s for.', 'The Class moves quickly and is designed for students scoring about 1350 or higher. Parent is responsible for deciding whether it is a good fit and may ask Tutor for advice before enrolling.'],
+				['Topics.', 'Tutor may change the order or mix of topics to suit the group.'],
+				['No guaranteed outcomes.', 'Tutor does not guarantee any test score, score increase, or admissions result.']]),
+			sec('Payment', [
+				['One payment.', 'Parent pays the full price at sign-up through Stripe\'s secure checkout. There are no automatic or recurring charges.'],
+				['Holding a seat.', 'Student\'s seat is reserved once this agreement is signed and payment is received. Registration closes at 11:59 PM Pacific on January 8, 2027. Students cannot join after that.'],
+				['Fees.', 'Tutor does not add card or processing fees. Any fees charged by Parent\'s own bank or card issuer are Parent\'s responsibility.']]),
+			sec('Cancellations and Refunds', [
+				['All payments are final.', 'Parent may withdraw Student at any time, but Tutor does not give full or partial refunds or credits for any reason. This includes missed classes, schedule conflicts, illness, dissatisfaction, test scores, and removal from the Class.'],
+				['Only exception: minimum enrollment.', 'The Class needs at least 3 registered students when registration closes at 11:59 PM Pacific on January 8, 2027. If fewer than 3 have registered by then, the Class will not run. Tutor will notify Parent by 11:59 PM Pacific on January 9, 2027, and refund Parent\'s full payment.'],
+				['Refund timing.', 'If the Class does not run, Tutor will send the refund to the original payment method through Stripe within 14 days. The card issuer decides when it appears on Parent\'s statement.'],
+				['Legal rights.', 'This section applies to the full extent the law allows. It does not take away any right that the law does not let Parent give up.']]),
+			sec('Attendance and Schedule Changes', [
+				['Missed classes.', 'Classes missed by Student are not refunded, credited, or made up. Student can use the recording and class materials to catch up.'],
+				['If Tutor cancels a class.', 'Tutor will give as much notice as possible and hold a make-up class before March 6, 2027. The make-up will be recorded, and no refund is owed if Student cannot attend it.'],
+				['Technical problems.', 'If a problem with Tutor\'s internet or equipment cuts a class short by 15 minutes or more, Tutor will make up the lost time before March 6, 2027, either live or with a recorded lesson. If the problem is on Student\'s side, the class counts as held.'],
+				['Changes to the SAT.', 'Tutor does not control the SAT schedule. If the College Board moves or cancels a test, the Class continues as planned.']]),
+			sec('Student Conduct', [
+				['Respect.', 'Student agrees to be respectful, stay on topic, and not disrupt the class.'],
+				['Class materials.', 'The recordings, written materials, practice problems, answer keys, and meeting link are for Student\'s use only and may not be shared, posted, or sold.'],
+				['Removal.', 'Tutor may remove a student from a class for disruptive or unsafe behavior. For repeated or serious behavior, Tutor may end Student\'s enrollment after notifying Parent. No refund is owed.']]),
+			sec('Student Safety and Privacy', [
+				['Group setting.', 'Parent understands that other students in the Class can see and hear Student and can see the name Student uses. Student may use a first name only and may keep the camera and microphone off.'],
+				['Adult at home.', 'A parent, guardian, or another adult chosen by Parent should be at home during classes.'],
+				['Communication.', 'Tutor arranges enrollment and billing with Parent. If the Class runs, Tutor will email the meeting information to all registered families by 11:59 PM Pacific on January 9, 2027. When Tutor sends a written message to Student, Tutor will copy Parent. Tutor will not contact Student through private social media messaging.'],
+				['Email privacy.', 'Tutor will not show families\' email addresses to one another in group emails.'],
+				['Classes are recorded.', 'Tutor records every class, including video, audio, chat, and shared screens. By signing, Parent consents to Tutor recording Student and agrees to tell Student that classes are recorded. Tutor will share recordings only with enrolled families and will not post them publicly or use them for marketing without Parent\'s written permission. Parent and Student may not make their own recordings.'],
+				['Confidentiality.', 'Tutor will keep Student\'s scores, learning needs, and contact details confidential and use them only to provide and bill for the Class. The only exceptions are disclosures required by law or needed to protect someone\'s safety.'],
+				['Sharing results.', 'Tutor will not share Student\'s name, scores, or results publicly without Parent\'s written permission. Parent can give or withhold permission at sign-up and can change that choice at any time by email.']]),
+			sec('Legal Terms', [
+				['Independent contractor.', 'Tutor provides services independently and is not an employee, agent, or legal guardian of Student or Parent.'],
+				['Limitation of liability.', 'To the extent the law allows, Tutor\'s total liability for any claim relating to the Class will not exceed the amount Parent paid for it. Neither side is liable for indirect, incidental, or consequential damages.'],
+				['Events outside either side\'s control.', 'Neither side is in breach because of delays or cancellations caused by events outside its reasonable control, such as severe weather or internet or power outages. Cancellations and Refunds and Attendance and Schedule Changes explain what happens to any affected class.'],
+				['Notices.', 'Written notices may be sent by email to the addresses in Class Details.'],
+				['Changes.', 'This document is the full agreement between Parent and Tutor about the Class. Any change must be agreed to by both in writing, and email is sufficient.'],
+				['Governing law.', 'This agreement is governed by the laws of Washington State, without regard to conflict-of-law rules.'],
+				['Severability.', 'If any part of this agreement is found unenforceable, the rest remains in effect.'],
+				['Electronic signature.', 'Parent and Tutor agree that typing a name and checking the agreement box on Tutor\'s website is a valid electronic signature, with the same effect as signing by hand.']]),
+			'<h3>Acceptance and Signature</h3><p>' + e(C.CLASS_CONSENT) + '</p>',
+			'<p>Tutor <b>' + (d.shareResults === 'yes' ? 'may' : d.shareResults === 'no' ? 'may not' : '[may / may not]') + '</b> share Student\'s first name and results publicly, such as on Tutor\'s website.</p>',
+			'<table class="ag-t ag-sig"><thead><tr><th>Role</th><th>Printed name</th><th>Signature</th><th>Date</th></tr></thead><tbody>'
+				+ '<tr><td>Parent/Guardian</td><td>' + e(d.parentName || '') + '</td><td class="sig">' + e(d.signedName || '') + '</td><td>' + e(d.signedName ? day : '') + '</td></tr>'
+				+ '<tr><td>Tutor</td><td>Lakshya Chauhan</td><td class="sig">Lakshya Chauhan</td><td>' + e(day) + '</td></tr></tbody></table>'];
+		return h.join('');
+	};
+	C.cleanClass = function (b) {
+		function s(x, n) { return String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n); }
+		b = b || {};
+		return {
+			studentName: s(b.studentName, 80), studentEmail: s(b.studentEmail, 120).toLowerCase(), grade: s(b.grade, 20), score: s(b.score, 20),
+			parentName: s(b.parentName, 80), parentEmail: s(b.parentEmail, 120).toLowerCase(), parentPhone: s(b.parentPhone, 40),
+			signedName: s(b.signedName, 80), agree: b.agree === true, shareResults: b.shareResults === 'yes' ? 'yes' : b.shareResults === 'no' ? 'no' : '',
+			agreementHash: s(b.agreementHash, 40), notes: s(b.notes, 600)
+		};
+	};
+	C.classProblem = function (c) {
+		// the first thing missing from a sign-up, or '' (same rules on the page and in the back office)
+		function n(x) { return x.toLowerCase().replace(/[^a-z\u00c0-\u024f]+/g, ' ').trim(); }
+		if (!c.studentName) return 'Please enter the student\'s name.';
+		if (!c.grade) return 'Please choose the student\'s grade.';
+		if (c.studentEmail && !C.isEmail(c.studentEmail)) return 'Please check the student email address.';
+		if (!c.parentName) return 'Please enter the parent or guardian\'s name.';
+		if (!C.isEmail(c.parentEmail)) return 'Please enter a valid parent email address.';
+		if (!c.shareResults) return 'Please choose whether I may share your student\'s results.';
+		if (!c.agree) return 'Please check the box to agree to the class agreement.';
+		if (!n(c.signedName) || n(c.signedName) !== n(c.parentName)) return 'Please type your full name exactly as entered above to sign.';
+		return '';
+	};
+
 	C.isEmail = function (x) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(x || ''); };
 
 	if (typeof module !== 'undefined' && module.exports) module.exports = C;
@@ -756,6 +861,8 @@ function doGet(e) {
 	try {
 		if (p.action === 'config') out = apiConfig_();
 		else if (p.action === 'confirm') out = apiConfirm_(p.session_id);
+		else if (p.action === 'class-config') out = apiClassConfig_();
+		else if (p.action === 'class-confirm') out = apiClassConfirm_(p.session_id);
 		else out = { ok: true, service: 'enroll' };
 	} catch (err) { out = fail_(err); }
 	return json_(out);
@@ -769,6 +876,8 @@ function doPost(e) {
 		else if (b.action === 'checkout') out = apiCheckout_(b);
 		else if (b.action === 'release') out = apiRelease_(b);
 		else if (b.action === 'consult') out = apiConsult_(b);
+		else if (b.action === 'class-checkout') out = apiClassCheckout_(b);
+		else if (b.action === 'class-release') out = apiClassRelease_(b);
 		else out = { ok: false, error: 'Unknown request.' };
 	} catch (err) { out = fail_(err); }
 	return json_(out);
@@ -971,6 +1080,8 @@ function busy_(fromMs, toMs, exceptId) {
 		if (!live || !r.planInput) return;
 		reservedSessions_(r, fromMs, toMs).forEach(function (x) { list.push(x); });
 	});
+	// the Advanced SAT Class: no private sessions during its times
+	if (Core.CLASS.holdTimes) Core.classSessions().forEach(function (x) { if (x.ms < toMs && x.ms + x.dur * 60000 > fromMs) list.push([x.ms, x.ms + x.dur * 60000]); });
 	return list.sort(function (a, b) { return a[0] - b[0]; });
 }
 function reservedSessions_(r, fromMs, toMs) {
@@ -1177,7 +1288,7 @@ function movedText_(sessions, tz) {
 function calendarId_() { return CONFIG.BOOKING_CALENDAR === 'primary' ? CalendarApp.getDefaultCalendar().getId() : CONFIG.BOOKING_CALENDAR; }
 function localIso_(ms) { return Utilities.formatDate(new Date(ms), CONFIG.TZ, "yyyy-MM-dd'T'HH:mm:ss"); }
 
-function agreementPdf_(row) {
+function agreementPdf_(row, title) {
 	var stamp = Utilities.formatDate(new Date(row.signedAt), CONFIG.TZ, "MMMM d, yyyy 'at' h:mm a z");
 	var doc = '<html><head><meta charset="utf-8"><style>body{font-family:Georgia,serif;font-size:10.5pt;line-height:1.45;color:#111;margin:0}'
 		+ 'h2{font-size:17pt;margin:0 0 8pt}h3{font-size:12.5pt;margin:14pt 0 4pt}ul{margin:0;padding-left:16pt}li{margin:2pt 0}'
@@ -1186,7 +1297,7 @@ function agreementPdf_(row) {
 		+ row.signedHtml
 		+ '<p style="font-size:8.5pt;color:#555;margin-top:14pt">Signed electronically on lakshyachauhantutoring.com by ' + Core.esc(row.signedName)
 		+ ' (' + Core.esc(row.parentEmail) + ') on ' + stamp + '. Record ' + row.id + '. Text fingerprint ' + row.agreementHash + '.</p></body></html>';
-	var name = 'Tutoring Agreement - ' + row.studentName + ' - ' + Core.localDate(new Date(row.signedAt).getTime(), CONFIG.TZ) + '.pdf';
+	var name = (title || 'Tutoring Agreement') + ' - ' + row.studentName + ' - ' + Core.localDate(new Date(row.signedAt).getTime(), CONFIG.TZ) + '.pdf';
 	var blob = Utilities.newBlob(doc, 'text/html', 'agreement.html').getAs('application/pdf').setName(name);
 	return DriveApp.getFolderById(prop_('FOLDER_ID')).createFile(blob);
 }
@@ -1252,6 +1363,7 @@ function reconcile() {
 				} else if (r.status === 'CONFIRMED' && r.subscription) renew_(r);
 			} catch (e) { console.error('reconcile ' + r.id + ': ' + (e.stack || e)); }
 		});
+		try { reconcileClass_(); } catch (e) { console.error('class: ' + (e.stack || e)); }
 		try { syncConsultations_(); } catch (e) { console.error('consultations: ' + (e.stack || e)); }
 	} finally { lock.releaseLock(); }
 }
@@ -1437,6 +1549,211 @@ function syncConsultations_() {
 	imp.getRange(1, 1, out.length, 6).setValues(out);
 	var old = sh.getParent().getSheetByName('Google Ads value updates');
 	if (old) sh.getParent().deleteSheet(old);
+}
+
+/* -------------------------------------------------------------------- the Advanced SAT Class
+   A group class with its own sign-up on /sat-class/, kept apart from 1-on-1 enrollments: its own tab
+   ("Advanced SAT Class") in the enrollments sheet, one $299 payment, a seat limit and a closing date.
+   Dates, price, limits and agreement text are in Core.CLASS (core.js).
+   - After payment: saves the signed agreement as a PDF, and emails the family and you.
+   - After registration closes: emails you a summary (reconcile does this on its own).
+   - To send the meeting information: run sendClassInfo from the editor. It puts the class on your calendar
+     with a Google Meet link and emails every family separately. Safe to run twice: nobody is emailed twice.
+   - If fewer than Core.CLASS.min signed up: refund each payment in Stripe and email the families. Nothing is
+     refunded automatically. Then set holdTimes to false in Core.CLASS so those Sunday times open up again. */
+var CLASS_TAB = 'Advanced SAT Class', CLASS_PATH = '/sat-class/';
+var CLASS_COLS = ['id', 'created', 'status', 'expiresAt', 'parentName', 'parentEmail', 'parentPhone', 'studentName', 'studentEmail', 'grade', 'score',
+	'shareResults', 'signedName', 'signedAt', 'agreementHash', 'signedHtml', 'stripeSession', 'customer', 'paidAt', 'agreementFile', 'infoSent', 'notes', 'attribution'];
+function classSheet_() {
+	var ss = SpreadsheetApp.openById(prop_('SHEET_ID')), sh = ss.getSheetByName(CLASS_TAB);
+	if (!sh) { sh = ss.insertSheet(CLASS_TAB); sh.appendRow(CLASS_COLS); sh.setFrozenRows(1); }
+	return sh;
+}
+// text that starts like a formula is stored as plain text
+function cell_(v) { return v === undefined || v === null ? '' : typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v : v; }
+function classRows_() {
+	var sh = classSheet_(), last = sh.getLastRow();
+	if (last < 2) return [];
+	return sh.getRange(2, 1, last - 1, CLASS_COLS.length).getValues().map(function (v) {
+		var o = {}; CLASS_COLS.forEach(function (c, i) { o[c] = v[i]; }); o.expiresAt = +o.expiresAt || 0; return o;
+	});
+}
+function classRow_(id) { return classRows_().filter(function (r) { return r.id === id; })[0] || null; }
+function updateClassRow_(id, patch) {
+	var sh = classSheet_(), rows = classRows_();
+	for (var i = 0; i < rows.length; i++) {
+		if (rows[i].id !== id) continue;
+		Object.keys(patch).forEach(function (k) { var col = CLASS_COLS.indexOf(k); if (col >= 0) sh.getRange(i + 2, col + 1).setValue(cell_(patch[k])); });
+		return;
+	}
+}
+function classPaid_(r) { return r.status === 'CONFIRMED' || r.status === 'NEEDS_ATTENTION' || r.status === 'PAID'; }
+function classTaken_(rows, now) { return rows.filter(function (r) { return classPaid_(r) || (r.status === 'HOLD' && r.expiresAt > now); }).length; }
+function classDate_(ms) { return Core.localDate(ms, CONFIG.TZ); }
+
+function apiClassConfig_() {
+	var key = stripeKey_(), now = Date.now();
+	return { ok: true, nowMs: now, closed: now >= Core.classClosesMs(), full: classTaken_(classRows_(), now) >= Core.CLASS.seats, testMode: !key || /^(sk|rk)_test_/.test(key) };
+}
+function apiClassCheckout_(b) {
+	var c = Core.cleanClass(b), now = Date.now();
+	if (now >= Core.classClosesMs()) throw userError_('Registration for this class has closed.');
+	var problem = Core.classProblem(c);
+	if (problem) throw userError_(problem);
+	var html = Core.classAgreementHtml({ parentName: c.parentName, parentEmail: c.parentEmail, parentPhone: c.parentPhone, studentName: c.studentName, grade: c.grade,
+		signedName: c.signedName, signedDate: classDate_(now), shareResults: c.shareResults });
+	if (Core.hash(html) !== c.agreementHash) return { ok: false, code: 'AGREEMENT_CHANGED', nowMs: now, error: 'The agreement was updated. Please refresh this page, review it, and sign again.' };
+	throttle_('class-' + c.parentEmail, 5, 'Too many attempts. Please wait an hour or email ' + CONFIG.NOTIFY + '.');
+	throttle_('class-all', 60, 'Sign-up is busy right now. Please try again in an hour.');
+	var lock = LockService.getScriptLock();
+	lock.waitLock(25000);
+	try {
+		var rows = classRows_();
+		rows.forEach(function (r) {
+			if (r.parentEmail !== c.parentEmail || norm_(r.studentName) !== norm_(c.studentName)) return;
+			if (classPaid_(r)) throw userError_(c.studentName + ' is already signed up for this class. Check your email for the confirmation, or email ' + CONFIG.NOTIFY + '.');
+			if (r.status !== 'HOLD') return;
+			// they came back and started again: close the earlier checkout so only one can be paid
+			var old = stripe_('get', 'checkout/sessions/' + r.stripeSession);
+			if (old.status === 'complete') throw userError_('Your payment is already being processed. You\'ll get a confirmation email within 15 minutes.');
+			if (old.status === 'open') stripe_('post', 'checkout/sessions/' + r.stripeSession + '/expire', {});
+			updateClassRow_(r.id, { status: 'CANCELLED' }); r.status = 'CANCELLED';
+		});
+		if (classTaken_(rows, now) >= Core.CLASS.seats) return { ok: false, code: 'FULL', error: 'The class just filled up. Email ' + CONFIG.NOTIFY + ' to ask about an open seat.' };
+		var id = 'K' + Utilities.getUuid().replace(/-/g, '').slice(0, 18), expires = now + CONFIG.HOLD_MINUTES * 60000;
+		var desc = 'Eight live online classes for ' + c.studentName + ': Sundays, 12:00 to 1:00 PM Pacific, January 10 to February 28, 2027';
+		var session = stripe_('post', 'checkout/sessions', {
+			mode: 'payment', customer_creation: 'always', client_reference_id: id, customer_email: c.parentEmail, metadata: { class_signup: id, student: c.studentName },
+			success_url: CONFIG.SITE + CLASS_PATH + '?session_id={CHECKOUT_SESSION_ID}', cancel_url: CONFIG.SITE + CLASS_PATH + '?canceled=' + id,
+			expires_at: Math.floor(expires / 1000),
+			line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: Core.CLASS.price * 100, product_data: { name: Core.CLASS.name, description: desc } } }],
+			payment_intent_data: { description: Core.CLASS.name + ': ' + c.studentName, metadata: { class_signup: id } },
+			custom_text: { submit: { message: 'One payment of $299. All payments are final, unless fewer than ' + Core.CLASS.min + ' students register and the class does not run.' } },
+			invoice_creation: { enabled: true, invoice_data: { description: desc, metadata: { class_signup: id } } }
+		}, 'class-' + id);
+		var row = { id: id, created: new Date(now).toISOString(), status: 'HOLD', expiresAt: expires, parentName: c.parentName, parentEmail: c.parentEmail, parentPhone: c.parentPhone,
+			studentName: c.studentName, studentEmail: c.studentEmail, grade: c.grade, score: c.score, shareResults: c.shareResults, signedName: c.signedName, signedAt: new Date(now).toISOString(),
+			agreementHash: c.agreementHash, signedHtml: html, stripeSession: session.id, notes: c.notes, attribution: JSON.stringify(cleanAttr_(b.attr)) };
+		classSheet_().appendRow(CLASS_COLS.map(function (k) { return cell_(row[k]); }));
+		return { ok: true, url: session.url, signupId: id };
+	} finally { lock.releaseLock(); }
+}
+function apiClassConfirm_(sessionId) {
+	if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId || '')) throw userError_('That link doesn\'t look right. Please check your email for a confirmation.');
+	var s = stripe_('get', 'checkout/sessions/' + sessionId), row = classRow_(s.client_reference_id);
+	if (!row || row.stripeSession !== s.id) throw userError_('We couldn\'t find that sign-up. Please email ' + CONFIG.NOTIFY + '.');
+	if (row.status !== 'CONFIRMED' && row.status !== 'NEEDS_ATTENTION') {
+		if (s.status !== 'complete' || s.payment_status !== 'paid') return { ok: false, code: 'NOT_PAID', error: 'Your payment hasn\'t gone through yet. If you just paid, wait a minute and check again.' };
+		var lock = LockService.getScriptLock();
+		lock.waitLock(25000);
+		try {
+			row = classRow_(row.id);
+			if (row.status === 'HOLD' || row.status === 'EXPIRED' || row.status === 'CANCELLED') finalizeClass_(row, s);
+		} finally { lock.releaseLock(); }
+	}
+	return { ok: true, signup: { id: row.id, studentName: row.studentName, parentEmail: row.parentEmail, value: Core.CLASS.price } };
+}
+function apiClassRelease_(b) {
+	var id = String(b.signupId || '');
+	if (!/^K[a-f0-9]{18}$/.test(id)) return { ok: true };
+	var lock = LockService.getScriptLock();
+	lock.waitLock(20000);
+	try {
+		var row = classRow_(id);
+		if (!row || row.status !== 'HOLD') return { ok: true };
+		var s = stripe_('get', 'checkout/sessions/' + row.stripeSession);
+		if (s.status === 'open') stripe_('post', 'checkout/sessions/' + row.stripeSession + '/expire', {});
+		if (s.status !== 'complete') updateClassRow_(id, { status: 'CANCELLED' });
+		return { ok: true };
+	} finally { lock.releaseLock(); }
+}
+function finalizeClass_(row, session) {
+	var problems = [], pdf = null;
+	updateClassRow_(row.id, { status: 'PAID', customer: session.customer || '', paidAt: new Date().toISOString() });
+	try { pdf = agreementPdf_(row, 'Advanced SAT Class Agreement'); updateClassRow_(row.id, { agreementFile: pdf.getUrl() }); }
+	catch (e) { problems.push('Could not save the agreement PDF: ' + e.message); }
+	try {
+		var opts = { to: row.parentEmail, subject: 'You\'re in: ' + row.studentName + '\'s seat in the Advanced SAT Class', name: 'Lakshya Chauhan Tutoring', replyTo: CONFIG.NOTIFY,
+			htmlBody: classEmail_(row, '<p>Thank you for signing up ' + Core.esc(row.studentName) + ' for the Advanced SAT Class. The seat is reserved and your payment of $299 went through.</p>'
+				+ '<p><b>When:</b> Sundays, 12:00 to 1:00 PM Pacific (3:00 to 4:00 PM Eastern)<br><b>Dates:</b> January 10 to February 28, 2027</p>'
+				+ '<p><b>What happens next</b></p><ul><li>I\'ll email the Google Meet link by the end of Saturday, January 9.</li>'
+				+ '<li>If you haven\'t yet, register for the March 6 SAT on the College Board\'s website. Regular registration closes February 19, but nearby test centers can fill up sooner.</li>'
+				+ '<li>If fewer than ' + Core.CLASS.min + ' students register by January 8, the class won\'t run. I\'d let you know by the end of January 9 and refund you in full.</li></ul>'
+				+ '<p>Classes are recorded, so please let ' + Core.esc(row.studentName) + ' know. Your signed agreement is attached. If you have any questions, just reply here.</p>') };
+		if (row.studentEmail) opts.cc = row.studentEmail;
+		if (pdf) opts.attachments = [pdf.getBlob()];
+		MailApp.sendEmail(opts);
+	} catch (e) { problems.push('Could not email the family: ' + e.message); }
+	updateClassRow_(row.id, { status: problems.length ? 'NEEDS_ATTENTION' : 'CONFIRMED', notes: (row.notes ? row.notes + '\n' : '') + problems.join('\n') });
+	try {
+		var n = classRows_().filter(classPaid_).length;
+		MailApp.sendEmail({ to: CONFIG.NOTIFY, name: 'Website enrollments', subject: (problems.length ? '[Action needed] ' : '') + 'SAT class sign-up ' + n + ' of ' + Core.CLASS.seats + ': ' + row.studentName,
+			body: [(problems.length ? 'NEEDS ATTENTION: ' + problems.join(' | ') : 'All set: $299 paid and the family emailed.'), '',
+				'Student: ' + row.studentName + ' (grade ' + row.grade + ')' + (row.studentEmail ? ', ' + row.studentEmail : ''), 'Latest score: ' + (row.score || '-'),
+				'Parent: ' + row.parentName + ', ' + row.parentEmail + (row.parentPhone ? ', ' + row.parentPhone : ''), 'Results sharing: ' + row.shareResults, 'Agreement: ' + (pdf ? pdf.getUrl() : '-'), 'Notes: ' + (row.notes || '-'), '',
+				'Signed up so far: ' + n + ' (the class needs ' + Core.CLASS.min + ')'].join('\n') });
+	} catch (e) { console.error(e); }
+}
+function classEmail_(row, inner) {
+	return '<div style="font-family:Georgia,serif;font-size:15px;line-height:1.55;color:#1c1c1c"><p>Hi ' + Core.esc((row.parentName || '').split(' ')[0] || 'there') + ',</p>' + inner
+		+ '<p>Warmly,<br>Lakshya<br><a href="' + CONFIG.SITE + '">lakshyachauhantutoring.com</a></p></div>';
+}
+function reconcileClass_() {
+	// finishes sign-ups whose families closed the tab after paying, and lets go of abandoned seats
+	var now = Date.now(), closes = Core.classClosesMs();
+	if (now > closes + 60 * DAY_MS) return;
+	classRows_().forEach(function (r) {
+		if (r.status !== 'HOLD') return;
+		try {
+			var s = stripe_('get', 'checkout/sessions/' + r.stripeSession);
+			if (s.status === 'complete' && s.payment_status === 'paid') finalizeClass_(r, s);
+			else if (s.status === 'expired') updateClassRow_(r.id, { status: 'EXPIRED' });
+		} catch (e) { console.error('class ' + r.id + ': ' + (e.stack || e)); }
+	});
+	// once checkouts started before the deadline have finished: tell you where the class stands
+	if (now < closes + (CONFIG.HOLD_MINUTES + 10) * 60000 || prop_('CLASS_SUMMARY') === Core.CLASS.id) return;
+	var paid = classRows_().filter(classPaid_), runs = paid.length >= Core.CLASS.min;
+	MailApp.sendEmail({ to: CONFIG.NOTIFY, name: 'Website enrollments', subject: '[Action needed today] SAT class: ' + paid.length + ' signed up, ' + (runs ? 'it\'s running' : 'not enough to run'),
+		body: 'Registration is closed. ' + paid.length + ' signed up; the class needs ' + Core.CLASS.min + '.\n\n'
+			+ (runs ? 'Send the meeting information by the end of January 9: open the Apps Script project, choose sendClassInfo, and press Run.'
+				: 'The class doesn\'t run. By the end of January 9, email each family below, and refund each $299 payment in Stripe within 14 days. Nothing has been refunded automatically.')
+			+ '\n\n' + (paid.map(function (r) { return r.studentName + ' - ' + r.parentName + ', ' + r.parentEmail; }).join('\n') || '(no one)') });
+	PropertiesService.getScriptProperties().setProperty('CLASS_SUMMARY', Core.CLASS.id);
+}
+function sendClassInfo() {
+	// run from the editor once registration has closed
+	if (Date.now() < Core.classClosesMs()) throw new Error('Registration is still open. Run this after it closes.');
+	var paid = classRows_().filter(classPaid_), props = PropertiesService.getScriptProperties();
+	if (paid.length < Core.CLASS.min) throw new Error('Only ' + paid.length + ' signed up. The class needs ' + Core.CLASS.min + '.');
+	var link = props.getProperty('CLASS_MEET');
+	if (!link) {
+		var first = Core.classSessions()[0];
+		var ev = Calendar.Events.insert({
+			summary: Core.CLASS.name, start: { dateTime: localIso_(first.ms), timeZone: CONFIG.TZ }, end: { dateTime: localIso_(first.ms + first.dur * 60000), timeZone: CONFIG.TZ },
+			recurrence: ['RRULE:FREQ=WEEKLY;COUNT=' + Core.CLASS.dates.length],
+			conferenceData: { createRequest: { requestId: Utilities.getUuid(), conferenceSolutionKey: { type: 'hangoutsMeet' } } }
+		}, calendarId_(), { conferenceDataVersion: 1, sendUpdates: 'none' });
+		((ev.conferenceData || {}).entryPoints || []).forEach(function (p) { if (p.entryPointType === 'video') link = p.uri; });
+		if (!link) throw new Error('The class is on your calendar, but Google hasn\'t made its Meet link yet. Copy the link from the calendar event into Script properties as CLASS_MEET, then run this again.');
+		props.setProperty('CLASS_MEET', link);
+	}
+	var sent = 0;
+	paid.forEach(function (r) {
+		if (r.infoSent) return;
+		var opts = { to: r.parentEmail, subject: 'Meeting link for the Advanced SAT Class', name: 'Lakshya Chauhan Tutoring', replyTo: CONFIG.NOTIFY,
+			htmlBody: classEmail_(r, '<p>The Advanced SAT Class is on, and I\'m looking forward to working with ' + Core.esc(r.studentName) + '. Here\'s how to join.</p>'
+				+ '<p><b>Google Meet:</b> <a href="' + Core.esc(link) + '">' + Core.esc(link) + '</a> (the same link every week)<br><b>When:</b> Sundays, 12:00 to 1:00 PM Pacific (3:00 to 4:00 PM Eastern)<br><b>First class:</b> January 10. <b>Last class:</b> February 28.</p>'
+				+ '<ul><li>Join from a computer if you can, a few minutes early.</li><li>Classes are recorded. Students can use just a first name and keep their camera and microphone off.</li><li>Please don\'t share the link outside your family.</li></ul>') };
+		if (r.studentEmail) opts.cc = r.studentEmail;
+		MailApp.sendEmail(opts);
+		updateClassRow_(r.id, { infoSent: new Date().toISOString() });
+		sent++;
+	});
+	console.log('Emailed ' + sent + ' of ' + paid.length + ' families. Meet link: ' + link);
+}
+function deleteTestClassSignups() {
+	// frees the seat of every class sign-up whose notes mention "test enrollment" (refund live payments in Stripe yourself)
+	classRows_().forEach(function (r) { if (/test enrollment/i.test(r.notes || '') && r.status !== 'TEST_DELETED') { updateClassRow_(r.id, { status: 'TEST_DELETED' }); console.log('Removed ' + r.id + ' (' + r.studentName + ')'); } });
 }
 
 /* -------------------------------------------------------------------- storage (a Google Sheet) */

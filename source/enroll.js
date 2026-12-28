@@ -2,7 +2,7 @@
    Steps: student, hours per week, available times, best schedule (planned by the back office around
    Lakshya's calendar first, then the family's times),
    agreement + Stripe payment, then confirmation. Uses Core (core.js) for prices and the agreement. */
-(function () {
+window.LCOneOnOne = function (SUBJECT) {
 	'use strict';
 	var root = document.getElementById('enroll');
 	if (!root || !window.Core) return;
@@ -26,7 +26,7 @@
 		if (window.LCTrack) window.LCTrack(name, params); else if (typeof gtag === 'function') gtag('event', name, params);
 	}
 	function items(p, payment) {
-		return [{ item_id: (S.subject || 'tutoring') + '-' + p.hoursPerWeek + 'h', item_name: C.subjectLabel({ subject: S.subject, course: S.course }), item_category: p.kind, item_variant: payment, price: C.planValue(p, payment), quantity: 1 }];
+		return [{ item_id: (S.subject || 'tutoring') + '-' + p.hoursPerWeek + 'h', item_name: C.subjectLabel({ subject: S.subject, course: S.course }), item_category: '1-on-1', item_category2: p.kind, item_variant: payment, price: C.planValue(p, payment), quantity: 1 }];
 	}
 	var e = C.esc;
 
@@ -158,12 +158,7 @@
 	/* step 1: about the student */
 	function step1() {
 		var h = ['<h2 class="en-h">About your student</h2><p class="en-sub">This helps me recommend a plan. It takes about a minute.</p>'];
-		h.push('<span class="en-lbl">What do they need help with?</span><div class="en-cards" role="group" aria-label="Subject">'
-			+ [['sat', 'SAT', 'Digital SAT'], ['act', 'ACT', 'English, Math, Reading'], ['psat', 'PSAT', 'PSAT/NMSQT or PSAT 10'], ['math', 'School math', 'Pre-Algebra to Precalc']].map(function (x) {
-				return opt('data-subject="' + x[0] + '"', '<span class="t1">' + x[1] + '</span><span class="t2">' + x[2] + '</span>', S.subject === x[0]);
-			}).join('') + '</div>');
 		if (S.subject) {
-			h.push('<div class="en-gap"></div>');
 			var kind = subjectKind();
 			if (kind === 'test') {
 				var tests = C.upcomingTests(S.subject, today());
@@ -372,11 +367,6 @@
 	root.addEventListener('click', function (ev) {
 		var t = ev.target.closest('button');
 		if (!t || t.disabled || busy) return;
-		if (t.hasAttribute('data-subject')) {
-			var sub = t.getAttribute('data-subject');
-			if (S.subject !== sub) { S.subject = sub; S.current = S.target = ''; S.hours = 0; var tests = C.upcomingTests(sub === 'math' || sub === 'psat' ? 'none' : sub, today()); S.testId = tests.length ? tests[0].id : ''; S.ongoing = false; }
-			render(); track('enroll_select_subject', { subject: sub }); return;
-		}
 		if (t.hasAttribute('data-hours')) { S.hours = +t.getAttribute('data-hours'); S.options = null; render(); track('enroll_select_hours', { hours_per_week: S.hours }); return; }
 		if (t.hasAttribute('data-cell')) {
 			var k = t.getAttribute('data-cell'), v = S.avail[k] || 0;
@@ -455,7 +445,7 @@
 			if (first) {
 				var tid = b.bookingId || sessionId;
 				track('purchase', { transaction_id: tid, currency: 'USD', value: b.value, payment_type: b.payment, first_payment: b.paidToday, subject: b.subject,
-					items: [{ item_id: b.subject + '-' + b.hoursPerWeek + 'h', item_name: b.subjectLabel, item_category: b.kind, item_variant: b.payment, price: b.value, quantity: 1 }] });
+					items: [{ item_id: b.subject + '-' + b.hoursPerWeek + 'h', item_name: b.subjectLabel, item_category: '1-on-1', item_category2: b.kind, item_variant: b.payment, price: b.value, quantity: 1 }] });
 				if (typeof gtag === 'function' && !window.LC_INTERNAL) gtag('event', 'conversion', { send_to: C.ADS.enroll, value: b.value, currency: 'USD', transaction_id: tid });
 			}
 		}).catch(function () {
@@ -468,16 +458,20 @@
 		S.agreeTerms = false; save();
 		err = '';
 		root.innerHTML = '<h2 class="en-h">Payment canceled</h2><p class="en-sub">Nothing was charged, and the times you picked were released.</p><div class="en-nav"><a class="en-btn sec" href="../">Back to home</a><button type="button" class="en-btn" id="en-resume">Pick up where I left off</button></div>';
-		document.getElementById('en-resume').onclick = function () { history.replaceState(null, '', location.pathname); start(true); };
+		document.getElementById('en-resume').onclick = function () { history.replaceState(null, '', location.pathname + (S.subject ? '?subject=' + S.subject : '')); start(true); };
 	}
 
 	/* -------------------------------------------------------------- start */
 	function prefill() {
 		var q = new URLSearchParams(location.search);
-		if (q.get('subject') && C.SUBJECTS[q.get('subject')] && S.step === 1 && !S.subject) {
-			S.subject = q.get('subject');
+		// a different service than last time starts over; the same one picks up where they left off
+		var isNew = S.subject !== SUBJECT;
+		if (SUBJECT && isNew) S = fresh();
+		if (SUBJECT && S.step === 1) {
+			S.subject = SUBJECT;
 			var tests = C.upcomingTests(S.subject === 'math' || S.subject === 'psat' ? 'none' : S.subject, today());
-			S.testId = q.get('test') && C.test(q.get('test')) ? q.get('test') : (tests.length ? tests[0].id : '');
+			if (q.get('test') && C.test(q.get('test'))) S.testId = q.get('test');
+			else if (isNew) S.testId = tests.length ? tests[0].id : '';
 			if (q.get('months')) S.months = Math.min(6, Math.max(1, +q.get('months') || 3));
 			var hq = q.get('hours') || q.get('perWeek');
 			if (hq) S.hours = Math.min(3, Math.max(1, +hq || 0));
@@ -503,4 +497,4 @@
 	if (q.get('session_id')) confirmView(q.get('session_id'));
 	else if (q.get('canceled')) canceledView(q.get('canceled'));
 	else start(false);
-})();
+};

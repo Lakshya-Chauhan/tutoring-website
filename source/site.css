@@ -364,7 +364,7 @@ html{scroll-padding-top:76px}
 .en-opt .en-save{color:#2E7D4F;font-weight:400}
 .en-opt.on .en-save{color:#2E7D4F}
 
-/* ---------- The Advanced SAT Class page ---------- */
+/* ---------- The Group SAT Class page ---------- */
 .cl-h1{font-family:'Fraunces',serif;font-size:clamp(2.7rem,9.5vw,5rem);line-height:1;letter-spacing:-0.02em;font-weight:900;color:#1C1C1C;margin-top:1.5rem!important}
 .cl-h1 span{display:block}
 .cl-h1 .n{font-style:italic;color:#1F7F7B}
@@ -388,7 +388,6 @@ html{scroll-padding-top:76px}
 .cl-teacher{display:flex;align-items:center;gap:1.5rem}
 .cl-teacher .photo{flex:0 0 auto;margin:0}
 .cl-fine{font-size:.85em!important;color:#6B6B6B!important}
-#signup{scroll-margin-top:70px}
 #enroll .cl-first{margin-top:0}
 #enroll .cl-key{background:#E9F6F5;border-radius:12px;padding:.95em 1.15em;margin:0 0 1em;font-size:.95em}
 #enroll .cl-key ul{margin:.4em 0 0;padding-left:1.15em}
@@ -397,6 +396,70 @@ html{scroll-padding-top:76px}
 #enroll .cl-nav{justify-content:flex-end}
 #enroll input[type=radio]:focus-visible,#enroll input[type=checkbox]:focus-visible,.en-agree:focus-visible{outline:3px solid rgba(51,173,169,.45);outline-offset:2px}
 #enroll .cl-key strong{font-weight:700}
-#signup .cl-h2+p{margin-top:.75rem}
 @media (max-width:480px){.cl-h1{font-size:min(2.35rem,11.4vw)}.cl-lead{font-size:1.1em!important}}
 @media (max-width:560px){.cl-facts{grid-template-columns:minmax(0,1fr);gap:1.1rem}.cl-price .btn{width:100%;justify-content:center}.cl-teacher{align-items:flex-start}.cl-teacher .photo{width:4.5rem}#enroll .cl-nav .en-btn{width:100%}}
+
+/* ---------- Home: choosing between 1-on-1 and the group class ---------- */
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+[hidden]{display:none!important}
+.subnav{line-height:2!important}
+.hm-top{display:flex;align-items:center;gap:2rem}
+.hm-top>div{flex:1 1 0;min-width:0}
+.hm-h1{font-size:clamp(2.1rem,5.4vw,3rem);font-weight:900;line-height:1.08;letter-spacing:-.015em}
+.hm-lead{margin-top:1rem!important;font-size:1.1em!important;line-height:1.65!important}
+.hm-photo{flex:0 0 auto;width:10rem;height:10rem;border-radius:50%;object-fit:cover}
+.hm-btns{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.5rem!important}
+.hm-btns .btn{white-space:nowrap}
+.btn.hm-main{background:#1F7F7B;font-weight:700}
+.btn.hm-main:hover{background:#176966}
+.btn.hm-alt{background:#FFFFFF;color:#1C1C1C;box-shadow:inset 0 0 0 1px #1C1C1C;font-weight:400}
+.btn.hm-alt:hover{background:#1C1C1C;color:#FFFFFF}
+.hm-pick{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1rem;margin-top:2.5rem!important;line-height:1.5;font-weight:300}
+.hm-pick>div{border-radius:14px;padding:1.6rem 1.6rem 1.4rem;display:flex;flex-direction:column}
+.hm-one{background:#E9F6F5}
+.hm-grp{background:#123F3D;color:#FFFFFF}
+.hm-pick h2{font-size:1.35em;font-weight:700;line-height:1.2}
+.hm-price{margin:.5rem 0 .6rem}
+.hm-price em{font-size:2.3rem;font-weight:900;font-style:italic;line-height:1.1;margin-right:.35rem}
+.hm-one .hm-price em{color:#1F7F7B}
+.hm-pick .d{margin-bottom:.7rem}
+.hm-pick strong{font-weight:700}
+.hm-one ul{list-style:none;margin:auto 0 0}
+.hm-one li{border-top:1px solid #B9DEDC;padding:.75rem 0;display:flex;justify-content:space-between;align-items:center;gap:.75rem}
+.hm-one li:last-child{padding-bottom:0}
+.hm-one li span:not(.vh){display:block;font-size:.88em;color:#4A5B5A}
+.hm-one li p{display:flex;align-items:center;gap:.9rem;flex:0 0 auto}
+.hm-one a{color:#17635F;text-underline-offset:3px;padding:.5rem 0}
+.hm-one a.go{background:#1F7F7B;color:#FFFFFF;text-decoration:none;border-radius:2rem;padding:.5rem 1.05rem;font-weight:700;font-size:.92em;position:relative}
+.hm-one a.go:hover{background:#176966}
+.hm-gb{margin-top:auto;padding-top:.6rem;display:flex;align-items:center;flex-wrap:wrap;gap:.6rem 1.1rem}
+.hm-gb .btn{background:#FFFFFF;color:#123F3D;font-weight:700;height:3rem;line-height:3rem;padding:0 1.35rem}
+.hm-gb .btn:hover{background:#33ADA9;color:#0B2B2A}
+.hm-gb .more{color:#FFFFFF;text-underline-offset:3px;padding:.5rem 0}
+.hm-table{table-layout:fixed}
+.hm-table thead td{width:22%}
+.hm-table thead th{font-size:1em;font-weight:700;color:#1C1C1C}
+.btn:focus-visible,.hm-pick a:focus-visible,.su-card:focus-visible,.su-change:focus-visible{outline:3px solid rgba(51,173,169,.6);outline-offset:3px}
+@media (max-width:736px){.hm-pick{grid-template-columns:minmax(0,1fr)}.hm-photo{width:5.5rem;height:5.5rem}.hm-top{gap:1rem;align-items:flex-start}.hm-btns .btn{flex:1 1 100%;justify-content:center;padding:0 1rem}.hm-pick>div{padding:1.3rem 1.15rem}}
+@media (max-width:480px){.hm-top{flex-direction:column-reverse}.hm-one li{flex-wrap:wrap}.hm-table{font-size:.9em}.hm-table tbody th{white-space:normal}}
+
+/* ---------- Enroll: choosing a service ---------- */
+.su-top{margin-top:.5rem!important}
+.su-h{font-size:1.15em;font-weight:400;line-height:1.5}
+.su-h3{font-size:1em;font-weight:700;line-height:1.5;margin:1.6rem 0 .6rem}
+.su-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+.su-cards.one{grid-template-columns:minmax(0,1fr)}
+.su-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem 1rem;align-items:center;border:2px solid #D8E3E2;border-radius:12px;padding:1rem 1.15rem;text-decoration:none;color:#1C1C1C;line-height:1.45;font-weight:300;transition:border-color .15s,background-color .15s}
+.su-card:hover{border-color:#1F7F7B;background:#E9F6F5}
+.su-card .n{font-weight:700}
+.su-card .l{grid-column:1;font-size:.9em;color:#555555}
+.su-card .p{grid-column:2;grid-row:1/3;font-weight:400;white-space:nowrap}
+.su-card.grp{background:#123F3D;border-color:#123F3D;color:#FFFFFF}
+.su-card.grp .l{color:#D5E6E5}
+.su-card.grp:hover{background:#17524F;border-color:#33ADA9}
+.su-help{margin-top:1.75rem;line-height:1.7;font-weight:300}
+.su-help a{color:#1F7F7B}
+.su-bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;background:#E9F6F5;border-radius:12px;padding:.7rem 1.15rem;line-height:1.5;font-weight:300}
+.su-bar strong{font-weight:700;white-space:nowrap}
+.su-change{background:none;border:0;font:inherit;color:#17635F;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:.45rem 0}
+@media (max-width:560px){.su-cards{grid-template-columns:minmax(0,1fr)}}

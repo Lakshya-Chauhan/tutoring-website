@@ -1,7 +1,7 @@
-/* Lakshya Chauhan Tutoring: sign-up for the Advanced SAT Class (/sat-class/).
+/* Lakshya Chauhan Tutoring: sign-up for the Group SAT Class (opened by signup.js on /enroll/).
    One form: student, parent, agreement, then Stripe. Dates, price, rules and the agreement text come from
    Core.CLASS (core.js); the back office checks everything again before it opens a checkout. */
-(function () {
+window.LCGroupClass = function () {
 	'use strict';
 	var root = document.getElementById('enroll');
 	if (!root || !window.Core) return;
@@ -16,7 +16,7 @@
 		var opts = body ? { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) } : {};
 		return fetch(API + (query ? '?' + query : ''), opts).then(function (r) { return r.json(); });
 	}
-	var ITEM = [{ item_id: C.CLASS.id, item_name: C.CLASS.name, price: C.CLASS.price, quantity: 1 }];
+	var ITEM = [{ item_id: C.CLASS.id, item_name: C.CLASS.name, item_category: 'Group class', price: C.CLASS.price, quantity: 1 }];
 	function track(name, params) { if (window.LCTrack) window.LCTrack(name, params || {}); }
 
 	function agreement() {
@@ -95,14 +95,11 @@
 	/* -------------------------------------------------------------- closed, full, paid, canceled */
 	function view(title, inner) { root.innerHTML = '<h3 class="en-h">' + title + '</h3>' + inner; }
 	function ended(why) {
-		document.querySelectorAll('.cl-cta').forEach(function (a) { a.textContent = why === 'full' ? 'Class is full' : 'Registration closed'; });
-		document.querySelectorAll('.cl-open').forEach(function (x) { x.hidden = true; });
 		view(why === 'full' ? 'The class is full' : 'Registration has closed', '<p class="en-sub">' + (why === 'full' ? 'Every seat is taken. Email me at ' + MAIL + ' and I\'ll let you know if one opens up before January 8.' : 'Sign-ups for this class ended January 8.')
 			+ ' You can still get help for the March SAT with <a href="../sat-prep/">1-on-1 SAT prep</a>.</p>');
 	}
 	function confirmView(id) {
 		view('Finishing your sign-up…', '<p class="en-sub">This takes a few seconds.</p><div class="en-spin" aria-hidden="true"></div>');
-		scrollTo();
 		api(null, 'action=class-confirm&session_id=' + encodeURIComponent(id)).then(function (r) {
 			if (!r.ok) {
 				view('Almost there', '<p class="en-sub">' + e(r.error || 'Something went wrong.') + '</p><button type="button" class="en-btn" id="cl-retry">Check again</button>');
@@ -110,8 +107,7 @@
 				return;
 			}
 			var b = r.signup, first = e((b.studentName || '').split(' ')[0]);
-			document.querySelectorAll('#signup > .cl-h2, #signup > .cl-open').forEach(function (x) { x.hidden = true; });
-			view('You\'re in!', '<p class="en-sub">' + first + '\'s seat in the Advanced SAT Class is saved.</p>'
+			view('You\'re in!', '<p class="en-sub">' + first + '\'s seat in the Group SAT Class is saved.</p>'
 				+ '<div class="en-due"><strong>Sundays, 12:00 to 1:00 PM Pacific</strong><br>January 10 to February 28, on Google Meet</div><h3 class="en-h3">What happens next</h3><div class="list"><ul>'
 				+ '<li><span>A confirmation and your signed agreement are on their way to <strong>' + e(b.parentEmail) + '</strong>.</span></li>'
 				+ '<li><span>I\'ll email the meeting link by the end of Saturday, January 9.</span></li>'
@@ -120,13 +116,12 @@
 			try { isNew = !localStorage.getItem(done); localStorage.setItem(done, '1'); sessionStorage.removeItem(KEY); } catch (err) { }
 			if (isNew) {
 				track('purchase', { transaction_id: b.id, currency: 'USD', value: b.value, items: ITEM });
-				if (typeof gtag === 'function' && !window.LC_INTERNAL) gtag('event', 'conversion', { send_to: C.ADS.enroll, value: b.value, currency: 'USD', transaction_id: b.id });
+				if (typeof gtag === 'function' && !window.LC_INTERNAL) gtag('event', 'conversion', { send_to: C.ADS.group || C.ADS.enroll, value: b.value, currency: 'USD', transaction_id: b.id });
 			}
 		}).catch(function () {
 			view('Almost there', '<p class="en-sub">This page couldn\'t confirm your sign-up. If you paid, it finishes on its own within 15 minutes and you\'ll get an email. Questions? Email ' + MAIL + '.</p>');
 		});
 	}
-	function scrollTo() { var x = document.getElementById('signup'); if (x) x.scrollIntoView(); }
 	function start(message) {
 		if (Date.now() >= C.classClosesMs()) { ended('closed'); return; }
 		root.innerHTML = '<div class="en-spin" aria-hidden="true"></div>';
@@ -134,7 +129,6 @@
 			if (!r.ok) throw new Error(r.error);
 			nowMs = r.nowMs;
 			if (r.closed) ended('closed'); else if (r.full) ended('full'); else form(r, message);
-			if (message) scrollTo();
 		}).catch(function () { root.innerHTML = '<p class="en-sub">Online sign-up isn\'t available right now. Please email me at ' + MAIL + ' and I\'ll help you sign up.</p>'; });
 	}
 	var q = new URLSearchParams(window.location.search);
@@ -143,7 +137,7 @@
 		S.agree = false; save();
 		var again = function () { start('Payment canceled. Nothing was charged. You can pick up where you left off.'); };
 		track('checkout_canceled');
-		if (window.history.replaceState) window.history.replaceState(null, '', window.location.pathname);
+		if (window.history.replaceState) window.history.replaceState(null, '', window.location.pathname + '?subject=group-sat');
 		api({ action: 'class-release', signupId: q.get('canceled') }).then(again, again);
 	} else start();
-})();
+};

@@ -10,7 +10,10 @@
 	window.dataLayer = window.dataLayer || [];
 	if (typeof window.gtag !== 'function') { window.gtag = function () { window.dataLayer.push(arguments); }; }
 	var page = document.body.getAttribute('data-page') || 'home';
-	function ev(name, params) { params = params || {}; params.page_subject = page; gtag('event', name, params); }
+	// Every event says which page it came from and which service it is about: 1on1_sat, 1on1_act, 1on1_psat,
+	// 1on1_math, group_sat or undecided. Stripe payments carry the same service tag.
+	var PAGE_SERVICE = { sat: '1on1_sat', act: '1on1_act', math: '1on1_math', 'class': 'group_sat' };
+	function ev(name, params) { params = params || {}; params.page_subject = page; params.service = params.service || window.LCService || PAGE_SERVICE[page] || 'undecided'; gtag('event', name, params); }
 	window.LCTrack = ev;
 
 	// Where the visitor came from: the Google Ads click ID and UTM tags from the landing URL, kept for 90 days
@@ -56,8 +59,9 @@
 	document.addEventListener('click', function (e) {
 		var a = e.target.closest && e.target.closest('a, button');
 		if (!a) return;
-		var href = a.getAttribute('href') || '', where = a.closest('#lcnav') ? 'top_bar' : a.closest('#lcc') ? 'calculator' : a.closest('.cta-enroll') ? 'enroll_banner' : a.closest('.subnav') ? 'menu' : a.closest('footer, .site-footer') ? 'footer' : 'page';
-		if (/(^|\/)enroll\/?(\?|$)/.test(href)) ev('enroll_click', { link_location: where });
+		var href = a.getAttribute('href') || '', where = a.closest('#lcnav') ? 'top_bar' : a.closest('#lcc') ? 'calculator' : a.closest('.cta-enroll') ? 'enroll_banner' : a.closest('.hm-pick') ? 'service_card' : a.closest('.subnav') ? 'menu' : a.closest('footer, .site-footer') ? 'footer' : 'page';
+		var sub = (/[?&]subject=([a-z-]+)/.exec(href) || [])[1];
+		if (/(^|\/)enroll\/?(\?|$)/.test(href)) ev('enroll_click', { link_location: where, service: sub ? (sub === 'group-sat' ? 'group_sat' : '1on1_' + sub) : 'undecided' });
 		else if (href.indexOf('#book') >= 0 || a.getAttribute('data-go') === 'book') ev('consult_click', { link_location: where });
 		else if (a.getAttribute('data-go') === 'calc') ev('calculator_click', { link_location: where });
 		else if (href.indexOf('mailto:') === 0) { ev('email_click', { link_location: where }); ev('contact', { method: 'email' }); }
@@ -74,6 +78,12 @@
 	}
 	var tick = false;
 	window.addEventListener('scroll', function () { if (!tick) { tick = true; setTimeout(function () { tick = false; depth(); }, 400); } }, { passive: true });
+
+	// The group class: after registration closes, its buttons and deadlines change by themselves
+	if (Date.now() >= Date.parse('2027-01-09T08:00:00Z')) {
+		document.querySelectorAll('[data-class-cta]').forEach(function (a) { a.textContent = 'Registration closed'; a.removeAttribute('href'); });
+		document.querySelectorAll('[data-class-open]').forEach(function (x) { x.hidden = true; });
+	}
 
 	// Old one-page links like lakshyachauhantutoring.com/#privacy
 	if (page === 'home' && location.hash === '#privacy') location.replace('privacy/');

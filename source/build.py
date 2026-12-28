@@ -14,15 +14,17 @@ ENROLL_API = os.environ.get("ENROLL_API") or (open(os.path.join(os.path.dirname(
 
 ENVELOPE = ('<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M37.5,12.6l-17.5,11.9L2.5,12.6c-.2-.1-.3-.2-.5-.2v-2.7c0-.8.6-1.4,1.4-1.4h33.1c.8,0,1.4.6,1.4,1.4v2.7c-.2,0-.4,0-.5.2ZM19.5,26.3c.2.1.3.2.5.2s.4,0,.5-.2l17.5-11.9v16.9c0,.8-.6,1.4-1.4,1.4H3.4c-.8,0-1.4-.6-1.4-1.4V14.4l17.5,11.9Z"/></svg>')
 
-PAGES_NAV = [("sat", "sat-prep/", "SAT Prep"), ("class", "sat-class/", "SAT Class"), ("act", "act-prep/", "ACT Prep"), ("math", "math-tutoring/", "Math Tutoring")] + ([("enroll", "enroll/", "Enroll")] if ENROLL_LIVE else [])
+PAGES_NAV = [("sat", "sat-prep/", "1-on-1 SAT Prep"), ("act", "act-prep/", "1-on-1 ACT Prep"), ("math", "math-tutoring/", "1-on-1 Math Tutoring"), ("class", "sat-class/", "Group SAT Class")]
+# Every Enroll button says which service it is for, so /enroll/ opens the right form (see signup.js)
+ENROLL_Q = {"sat": "?subject=sat", "act": "?subject=act", "math": "?subject=math", "class": "?subject=group-sat"}
 
 # ---------------------------------------------------------------- shared FAQ answers
 FAQ_ONLINE = ("How do online sessions work?",
-              "Private sessions are live and one-on-one over Google Meet. The Advanced SAT Class is a live group class. All your student needs is a computer with a camera and microphone.")
+              "Private sessions are live and one-on-one over Google Meet. The Group SAT Class is a live group class. All your student needs is a computer with a camera and microphone.")
 FAQ_CONSULT = ("What happens in the free consultation?",
                "It's a 30-minute call where we talk about your student's goals, current scores or grades, and schedule. There's no obligation to sign up.")
 FAQ_COST = ("How much does tutoring cost?",
-            "Plans start at $71 per hour. The rate depends on how many hours you book each month and whether you pay monthly or upfront. Use the cost calculator above for an estimate.")
+            "1-on-1 plans start at $71 per hour. The rate depends on how many hours you book each month and whether you pay monthly or upfront. Use the cost calculator above for an estimate.")
 def faq_enroll(depth):
     return ("Can I sign up online?",
             f"Yes. <a href=\"{rel(depth)}enroll/\">Enroll online</a> in about five minutes: tell me about your student, choose hours per week, and mark the times that work. I'll plan the best schedule around my calendar. Then you sign the agreement and pay securely through Stripe. If you'd rather talk first, book a free consultation.")
@@ -136,7 +138,7 @@ def calc_html(p):
         attrs += ' data-tests="%s" data-default="%s"' % (c.get("tests", "all"), c.get("default", "sat-2027-03"))
         label = "Test date"
     return f"""<div id="lcc"{attrs}>
-<p class="lcc-h">Price Estimate</p>
+<p class="lcc-h">1-on-1 Price Estimate</p>
 <div class="lcc-block"><label class="lcc-lbl" for="lcc-test">{label}</label><select id="lcc-test"></select></div>
 <span class="lcc-lbl">Plan</span>
 <div class="lcc-tiers" role="radiogroup" aria-label="Tutoring plan">
@@ -180,23 +182,27 @@ def page_html(p):
     # Top bar on every page: the Enroll pill is always visible; consult and price buttons join it after
     # the visitor scrolls past the calendar and the calculator on pages that have them.
     here = key == "enroll"
-    pill = (f'<a class="lcn-enroll{" here" if here else ""}" href="{r}enroll/"' + (' aria-current="page"' if here else '') + '><span class="l">Enroll now</span><span class="s">Enroll</span></a>') if ENROLL_LIVE else ''
-    if key == "class":
-        pill = '<a class="lcn-enroll" href="#signup"><span class="l cl-cta">Save a seat</span><span class="s cl-cta">Save a seat</span></a>'
+    pill = (f'<a class="lcn-enroll{" here" if here else ""}" href="{r}enroll/{ENROLL_Q.get(key, "")}"' + (' aria-current="page"' if here else '') + '><span class="l">Enroll now</span><span class="s">Enroll</span></a>') if ENROLL_LIVE else ''
     extra = '' if p.get("simple") else '<button type="button" class="lcn-sec" data-go="calc" tabindex="-1"><span class="l">Estimate your cost</span><span class="s">Prices</span></button><button type="button" class="lcn-pri" data-go="book" tabindex="-1"><span class="l">Book a free consultation</span><span class="s">Free consult</span></button>'
     parts.insert(2, f"""<div id="lcnav" class="show{' simple' if p.get('simple') else ''}" role="navigation" aria-label="Quick links"><div class="lcn-in"><a class="lcn-brand" href="{r or './'}">Lakshya Chauhan Tutoring</a>{extra}{pill}</div></div>""")
     parts.append(subnav(key, depth))
     if p.get("simple"):
         parts.append(p["body"])
+    elif key == "home":
+        parts.append(p["body"].replace("@@CAL@@", f'<div class="embed" id="book"><div class="calendly-inline-widget" data-url="{cal_url}" data-resize="true"></div></div>').replace("@@CALC@@", calc_html(p)))
+        parts.append('<h2 class="cl-h2">Frequently asked questions</h2>' + blocks(None, p["faq"]).replace("<h2>", "<h3>").replace("</h2>", "</h3>"))
+        parts.append(f'<p class="t">{p["signoff"]}</p>')
+        parts.append('<p class="t">Warmly,<br>Lakshya</p>')
+        parts.append(email_btn())
     else:
         parts.append(f'<h1 class="t headline"><strong>{p["h1"]}</strong></h1>')
         parts.append(f'<div class="cols price"><div><p class="t">{p["lead"]}</p></div><div><p class="t big"><em><strong>$71 per hour</strong></em></p></div></div>')
         parts.append(f'<p class="t">{p["now"]}</p>')
-        if key in ("home", "sat"):
-            parts.append(f'<p class="t"><strong>New:</strong> High achiever, stuck below 1500? Join the Advanced SAT Class. Sundays from January 10, $299 total. <a href="{r}sat-class/">See the class</a></p>')
+        if key == "sat":
+            parts.append(f'<p class="t"><span data-class-open><strong>Prefer a class?</strong> High achiever, stuck below 1500? The Group SAT Class runs Sundays from January 10 and costs $299 total. <a href="{r}sat-class/">See the class</a></span></p>')
         parts.append(f'<div class="embed" id="book"><div class="calendly-inline-widget" data-url="{cal_url}" data-resize="true"></div>\n{calc_html(p)}</div>')
-        q = {"sat": "?subject=sat", "act": "?subject=act", "math": "?subject=math"}.get(key, "")
-        if ENROLL_LIVE: parts.append(f'<div class="cta-enroll"><p><strong>Ready to start?</strong> Enroll online in about five minutes. I\'ll plan the best weekly times around both our schedules.</p><a class="btn" href="{r}enroll/{q}">Enroll online</a></div>')
+        svc = dict((k, l) for k, _, l in PAGES_NAV).get(key, "")
+        if ENROLL_LIVE: parts.append(f'<div class="cta-enroll"><p><strong>Ready to start {svc}?</strong> Enroll online in about five minutes. I\'ll plan the best weekly times around both our schedules.</p><a class="btn" href="{r}enroll/{ENROLL_Q.get(key, "")}">Enroll online</a></div>')
         parts.append(f'<div class="cols me"><div><span class="photo"><img src="{r}assets/lakshya.jpg" width="381" height="381" alt="Lakshya Chauhan"></span></div><div>{email_btn()}</div></div>')
         parts.append(p["body"])
         parts.append(blocks("Frequently asked questions", p["faq"]))
@@ -207,6 +213,8 @@ def page_html(p):
     links = [f'<a href="{r}{path}">{label}</a>' for k, path, label in PAGES_NAV if k != key]
     if key != "home":
         links.insert(0, f'<a href="{r or "./"}">Home</a>')
+    if key != "enroll" and ENROLL_LIVE:
+        links.append(f'<a href="{r}enroll/">Enroll</a>')
     if key != "privacy":
         links.append(f'<a href="{r}privacy/">Privacy Policy</a>')
     parts.append('<footer class="t foot">' + '<span class="sep">·</span>'.join(links) + "</footer>")
@@ -242,34 +250,57 @@ ROSTER = ("Every private lesson is one-on-one and built around your student: the
           "practice between sessions.")
 
 # ================================================================ HOME
-home_faq = [FAQ_ONLINE, FAQ_CONSULT, FAQ_COST, FAQ_LENGTH] + ([faq_enroll(0)] if ENROLL_LIVE else []) + [
-            ("When should we start?", "For the SAT or ACT, ideally two to three months before test day. For math, any time during the school year works.")]
+home_faq = [
+    ("Should we choose 1-on-1 or the group class?", "Choose 1-on-1 if your student wants a plan built around their own scores, flexible times, or help with the ACT or math. Choose the group class if they already score about 1350 or higher on the SAT and want regular practice on the hardest questions at a lower cost. If you're not sure, book a free consultation and I'll tell you honestly which one fits."),
+    ("How do online sessions work?", "Everything is live on Google Meet. All your student needs is a computer with a camera and microphone. Private sessions are one-on-one, and the Group SAT Class has up to 20 students."),
+    ("How much does it cost?", "1-on-1 plans start at $71 per hour, depending on how many hours you book and whether you pay monthly or upfront. The Group SAT Class is $299 total for eight classes."),
+    ("What happens in the free consultation?", "It's a 30-minute call where we talk about your student's goals, current scores or grades, and schedule. There's no obligation to sign up."),
+    ("Can I enroll without a consultation?", "Yes. <a href=\"enroll/\">Enroll online</a> in about five minutes. For 1-on-1, you choose your hours and times and I'll plan the best schedule. For the group class, the times are set. Either way, you sign the agreement and pay securely through Stripe."),
+    ("When should we start?", "For the SAT or ACT, ideally two to three months before test day. For math, any time during the school year works."),
+]
+def pick(path, q, name, line):
+    return f'<li><div><strong>{name}</strong><span>{line}</span></div><p><a href="{path}">Details</a><a class="go" href="enroll/{q}">Enroll<span class="vh"> in {name}</span></a></p></li>'
 home = dict(
     key="home", path="",
     title="Online SAT Prep, ACT Prep & Math Tutoring | Lakshya Chauhan Tutoring",
-    desc="1-on-1 online SAT prep, ACT prep, and math tutoring (Pre-Algebra to Precalculus) from a 99th-percentile SAT & ACT scorer. Book a free 30-minute consultation.",
-    h1="1-on-1 SAT Prep, ACT Prep &amp; Math Tutoring (Online)",
-    lead="Book a FREE 30-minute consultation with a 99th-percentile SAT &amp; ACT scorer. Plans from",
-    now="Now preparing students for the February ACT and March SAT.",
+    desc="1-on-1 online SAT prep, ACT prep, and math tutoring, plus a live Group SAT Class, from a 99th-percentile SAT & ACT scorer. Book a free 30-minute consultation.",
     calc=dict(mode="test", tests="all", default="sat-2027-03"),
     faq=home_faq,
-    signoff="Pick a time at the top of the page for a free 30-minute consultation, or email me with any questions. I'd love to hear from you.",
-    schema=service_schema("1-on-1 online SAT prep, ACT prep and math tutoring",
-                          "One-on-one online tutoring for the SAT, ACT, PSAT and middle and high school math (Pre-Algebra through Precalculus).",
+    signoff="If you have any questions, book a free consultation or email me. I'd love to hear from you.",
+    schema=service_schema("Online SAT prep, ACT prep and math tutoring",
+                          "One-on-one online tutoring for the SAT, ACT, PSAT and middle and high school math, plus a live group SAT class.",
                           BASE + "/", "Tutoring"),
-    body=f"""<h2 class="t"><strong>Hi, I'm Lakshya.</strong></h2>
-<p class="t">{INTRO_BASE} I help students learn the material and stay calm and focused under time pressure.</p>
-<p class="t">I tutor in the following subjects:</p>
-<div class="list"><ul>
-<li><span><strong>Test prep:</strong> <a href="sat-prep/">SAT</a>, <a href="act-prep/">ACT</a>, and <a href="sat-prep/#psat">PSAT</a></span></li>
-<li><span><strong>Math:</strong> <a href="math-tutoring/">Pre-Algebra, Algebra I, Algebra II, Geometry, and Precalculus</a></span></li>
-</ul></div>
-<p class="t">{ROSTER}</p>
-{blocks(None, [
-    ("SAT Prep Tutoring", "One-on-one prep for the digital SAT, built around your student's practice-test results. We work through Math and Reading &amp; Writing, pacing, and test-day strategy, with practice assigned between sessions. PSAT prep is available too. <a href=\"sat-prep/\">More about SAT prep</a>"),
-    ("ACT Prep Tutoring", "ACT prep covering English, Math, Reading, and the optional Science section, with extra focus on timing. Sessions go after the question types that cost your student the most points. <a href=\"act-prep/\">More about ACT prep</a>"),
-    ("Math Tutoring: Pre-Algebra to Precalculus", "Help with middle and high school math, including Pre-Algebra, Algebra I, Algebra II, Geometry, and Precalculus. We focus on understanding the ideas behind homework and tests, not just getting answers. <a href=\"math-tutoring/\">More about math tutoring</a>"),
-])}""",
+    body=f"""<div class="hm-top"><div><h1 class="hm-h1">Online SAT Prep, ACT Prep &amp; Math Tutoring</h1>
+<p class="t hm-lead">I'm Lakshya. I study Computer Science at the University of Washington, and I scored in the 99th percentile on both the SAT and the ACT. Work with me 1-on-1, or join a live SAT class.</p></div>
+<img class="hm-photo" src="assets/lakshya.jpg" width="381" height="381" alt="Lakshya Chauhan"></div>
+<p class="hm-btns"><a class="btn hm-main" href="enroll/">Enroll now</a><a class="btn hm-alt" href="#book">Book a free consultation</a></p>
+
+<section class="hm-pick" aria-label="Services">
+<div class="hm-one"><h2>1-on-1 tutoring</h2><p class="hm-price"><em>$71</em> per hour and up</p>
+<p class="d">Private lessons planned around your student's scores and schedule.</p>
+<ul>{pick("sat-prep/", "?subject=sat", "1-on-1 SAT Prep", "Digital SAT and PSAT")}{pick("act-prep/", "?subject=act", "1-on-1 ACT Prep", "Every section, with a focus on timing")}{pick("math-tutoring/", "?subject=math", "1-on-1 Math Tutoring", "Pre-Algebra to Precalculus")}</ul></div>
+<div class="hm-grp"><h2>Group SAT Class</h2><p class="hm-price"><em>$299</em> for all eight classes</p>
+<p class="d">High achiever, stuck below 1500? A live class on the hardest questions, for students scoring about 1350 or higher.</p>
+<p class="d"><strong>Sundays, 12&ndash;1 PM Pacific</strong><br>January 10 to February 28, before the March 6 SAT</p>
+<p class="d" data-class-open>Register by January 8</p>
+<p class="hm-gb"><a class="btn" data-class-cta href="enroll/?subject=group-sat">Enroll in the class</a><a class="more" href="sat-class/">Details</a></p></div>
+</section>
+
+<h2 class="cl-h2">Which one fits your student?</h2>
+<table class="cl-table hm-table"><thead><tr><td></td><th scope="col">1-on-1 tutoring</th><th scope="col">Group SAT Class</th></tr></thead><tbody>
+<tr><th scope="row">Best for</th><td>Any starting score, or a specific weak spot</td><td>SAT scores of about 1350 or higher</td></tr>
+<tr><th scope="row">Subjects</th><td>SAT, PSAT, ACT, and math</td><td>The SAT's hardest questions</td></tr>
+<tr><th scope="row">Schedule</th><td>1 to 3 hours a week, at times that work for you</td><td>Sundays, 12 to 1 PM Pacific</td></tr>
+<tr><th scope="row">Price</th><td>$71 to $85 per hour</td><td>$299 total</td></tr>
+<tr><th scope="row">Start</th><td>Any time</td><td>January 10</td></tr>
+</tbody></table>
+
+<h2 class="cl-h2">Not sure? Let's talk first.</h2>
+<p class="t">Pick a time for a free 30-minute consultation. We'll go over your student's goals and scores, and I'll tell you which option fits. There's no obligation.</p>
+@@CAL@@
+@@CALC@@
+<h2 class="cl-h2">How I teach</h2>
+<p class="t">I help students learn the material and stay calm and focused under time pressure. {ROSTER}</p>""",
 )
 
 # ================================================================ SAT
@@ -404,7 +435,7 @@ privacy = dict(
 <div class="p"><p>This website is run by Lakshya Chauhan (Lakshya Chauhan Tutoring). This policy explains what information is collected when you visit the site or book a session, and how it is used.</p></div>
 <div class="p"><h2><strong>Information you give me</strong></h2><p>When you book a consultation through Calendly or email me, I receive the details you provide, such as your name, email address, phone number, and notes about your student's goals. Payments are processed by Stripe. I don't see or store your full card details.</p></div>
 <div class="p"><h2><strong>Online enrollment</strong></h2><p>When you enroll online, I collect the student's name, grade, goals, and scores you enter; the parent or guardian's name, email, and phone; your student's email if you add it; the times that work for you; and your typed signature on the tutoring agreement. This is stored in my Google account to schedule classes and keep a record of the agreement. Payments are handled by Stripe, and I never see your full card number.</p></div>
-<div class="p"><h2><strong>Group classes</strong></h2><p>When you sign up for the Advanced SAT Class, I collect the same kinds of details and your signed class agreement. Classes are recorded, including video, audio, chat, and shared screens. Recordings are stored in my Google account and shared only with enrolled families.</p></div>
+<div class="p"><h2><strong>Group classes</strong></h2><p>When you sign up for the Group SAT Class, I collect the same kinds of details and your signed class agreement. Classes are recorded, including video, audio, chat, and shared screens. Recordings are stored in my Google account and shared only with enrolled families.</p></div>
 <div class="p"><h2><strong>Information collected automatically</strong></h2><p>This site uses Google Analytics and Google Ads. They use cookies to measure visits and ad performance, such as which pages are viewed and whether a consultation was booked. To measure ads, contact details from bookings may be shared with Google in a hashed (scrambled) form. You can opt out of Google Analytics with the <a href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</a> and manage ad personalization in <a href="https://adssettings.google.com">Google's ad settings</a>.</p></div>
 <div class="p"><h2><strong>How information is used</strong></h2><p>To schedule and run sessions, communicate with you about tutoring, send invoices, and improve this site and its ads. I don't sell your personal information.</p></div>
 <div class="p"><h2><strong>Sharing</strong></h2><p>Information is shared only with the services that run this business: my website host, Calendly (scheduling), Google (analytics, ads, email, and Google Meet), and Stripe (payments), or when required by law.</p></div>
@@ -416,13 +447,12 @@ privacy = dict(
 
 # ================================================================ ENROLL
 enroll = dict(
-    key="enroll", path="enroll/", simple=True, scripts=["core.js", "enroll.js"], noindex=not ENROLL_LIVE,
-    title="Enroll Online: 1-on-1 SAT, ACT & Math Tutoring | Lakshya Chauhan Tutoring",
-    desc="Sign up for 1-on-1 online SAT prep, ACT prep, or math tutoring in about five minutes. Get matched to the best weekly times, sign the agreement, and pay securely.",
+    key="enroll", path="enroll/", simple=True, scripts=["core.js", "enroll.js", "class.js", "signup.js"], noindex=not ENROLL_LIVE,
+    title="Enroll Online: 1-on-1 Tutoring & Group SAT Class | Lakshya Chauhan Tutoring",
+    desc="Enroll in 1-on-1 SAT prep, ACT prep, or math tutoring, or the Group SAT Class. Choose your plan, sign the agreement, and pay securely online.",
     schema={"@context": "https://schema.org", "@type": "WebPage", "name": "Enroll online", "url": BASE + "/enroll/"},
-    body=f"""<h1 class="t headline"><strong>Enroll Online</strong></h1>
-<p class="t">Set up 1-on-1 tutoring in about five minutes. Tell me about your student, choose how many hours a week, and mark the times that work. I'll plan the best weekly schedule around my calendar, then you sign the agreement and pay securely through Stripe. Prefer to talk first? <a href="../#book" class="inl">Book a free consultation</a>.</p>
-<div id="enroll" data-api="{ENROLL_API}" aria-live="polite"><noscript><p>Online enrollment needs JavaScript. Please <a href="mailto:{EMAIL}">email me</a> instead.</p></noscript></div>""",
+    body=f"""<h1 class="cl-h2 su-top">Enroll online</h1>
+<div id="signup" data-api="{ENROLL_API}"><noscript><p>Online enrollment needs JavaScript. Please <a href="mailto:{EMAIL}">email me</a> instead.</p></noscript></div>""",
 )
 
 # ================================================================ SAT CLASS (group class; dates, price and agreement live in core.js)
@@ -442,10 +472,10 @@ CLASS_TOPICS = [("January 10", "Hard algebra: systems and equations with unknown
                 ("February 7", "Geometry and trigonometry"), ("February 14", "Reading and writing: paired passages and rhetorical synthesis"),
                 ("February 21", "Data analysis and faster solving with Desmos"), ("February 28", "Pacing, mixed hard questions, and a test-day plan")]
 sat_class = dict(
-    key="class", path="sat-class/", simple=True, scripts=["core.js", "class.js"], faq=class_faq,
-    title="Advanced SAT Class for High Achievers Stuck Below 1500 | Lakshya Chauhan Tutoring",
+    key="class", path="sat-class/", simple=True, faq=class_faq,
+    title="Group SAT Class for High Achievers Stuck Below 1500 | Lakshya Chauhan Tutoring",
     desc="You know the material, but the hardest questions keep costing you points. Live online SAT class, eight Sundays from January 10. $299 total.",
-    schema={"@context": "https://schema.org", "@type": "Course", "name": "Advanced SAT Class", "url": BASE + "/sat-class/",
+    schema={"@context": "https://schema.org", "@type": "Course", "name": "Group SAT Class", "url": BASE + "/sat-class/",
             "description": "A live online class on the hardest SAT questions for students scoring about 1350 or higher. Eight Sundays before the March 6, 2027 SAT.",
             "provider": {"@type": "Person", "name": "Lakshya Chauhan", "url": BASE + "/"},
             "offers": {"@type": "Offer", "category": "Paid", "priceCurrency": "USD", "price": "299", "validThrough": "2027-01-08T23:59:00-08:00"},
@@ -460,7 +490,7 @@ sat_class = dict(
 <div><strong>Best for scores of 1350+</strong>On the SAT or a practice test</div>
 <div><strong>March 6, 2027 SAT</strong>The last class is six days before the test</div>
 </div>
-<div class="cl-price"><div><span class="amt">$299</span>for all eight classes<br><span class="cl-open">Register by January 8</span></div><a class="btn cl-cta" href="#signup">Save a seat</a></div>
+<div class="cl-price"><div><span class="amt">$299</span>for all eight classes<br><span data-class-open>Register by January 8</span></div><a class="btn" data-class-cta href="../enroll/?subject=group-sat">Enroll now</a></div>
 
 <h2 class="cl-h2">Sound like you?</h2>
 <p class="t">This class is a good fit if you:</p>
@@ -492,9 +522,9 @@ sat_class = dict(
 <h2 class="cl-h2">Questions from parents</h2>
 {blocks(None, class_faq).replace("<h2>", "<h3>").replace("</h2>", "</h3>")}
 
-<section id="signup"><h2 class="cl-h2">Ready to take on the hard questions?</h2>
-<p class="t cl-open">Sign the class agreement, pay securely through Stripe, and I'll email you the meeting information by 11:59 PM Pacific on Saturday, January 9. Registration closes at 11:59 PM Pacific on Friday, January 8, and all payments are final.</p>
-<div id="enroll" data-api="{ENROLL_API}"><noscript><p>Online sign-up needs JavaScript. Please <a href="mailto:{EMAIL}">email me</a> instead.</p></noscript></div></section>
+<h2 class="cl-h2">Ready to take on the hard questions?</h2>
+<p class="t" data-class-open>Sign the class agreement, pay securely through Stripe, and I'll email you the meeting information by 11:59 PM Pacific on Saturday, January 9. Registration closes at 11:59 PM Pacific on Friday, January 8, and all payments are final.</p>
+<p><a class="btn hm-main" data-class-cta href="../enroll/?subject=group-sat">Enroll for $299</a></p>
 <p class="t">Questions? Email me at <a href="mailto:{EMAIL}">{EMAIL}</a>.</p>
 <p class="t cl-fine">SAT is a trademark registered by the College Board, which is not affiliated with, and does not endorse, this class.</p>""",
 )
@@ -507,7 +537,7 @@ def build():
     here = os.path.dirname(__file__)
     shutil.copy(os.path.join(here, "site.css"), os.path.join(OUT, "assets", "site.css"))
     shutil.copy(os.path.join(here, "site.js"), os.path.join(OUT, "assets", "site.js"))
-    for js in ("core.js", "enroll.js", "class.js"):
+    for js in ("core.js", "enroll.js", "class.js", "signup.js"):
         shutil.copy(os.path.join(here, js), os.path.join(OUT, "assets", js))
     build_backend(here)
     for p in PAGES:
@@ -523,7 +553,7 @@ def build():
     html = page_html(nf)
     for k, path, label in [("x", "", "Home")] + PAGES_NAV:
         html = html.replace(f'href="{path}"', f'href="/{path}"') if path else html
-    html = html.replace('href="./"', 'href="/"').replace('href="assets/', 'href="/assets/').replace('src="assets/', 'src="/assets/').replace('href="privacy/"', 'href="/privacy/"')
+    html = html.replace('href="./"', 'href="/"').replace('href="assets/', 'href="/assets/').replace('src="assets/', 'src="/assets/').replace('href="privacy/"', 'href="/privacy/"').replace('href="enroll/"', 'href="/enroll/"')
     with open(os.path.join(OUT, "404.html"), "w") as f:
         f.write(html)
     with open(os.path.join(OUT, "robots.txt"), "w") as f:

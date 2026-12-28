@@ -256,7 +256,8 @@
 	C.ADS = {
 		consult: 'AW-18617309839/IXpSCKWv58sdEI-1tq1F',     // "Calendly booking (Ads tag)": a booked consultation (no value)
 		consultName: 'Calendly booking (Ads tag)',
-		enroll: 'AW-18617309839/422gCIWq59EdEI-1tq1F'       // "Online enrollment": a paid online enrollment
+		enroll: 'AW-18617309839/422gCIWq59EdEI-1tq1F',      // "Online enrollment": a paid 1-on-1 enrollment
+		group: ''                                           // "Group class enrollment": paste its label here once it exists in Google Ads (until then, class sales count under "Online enrollment")
 	};
 	// The value of an enrollment for analytics and Google Ads: what the family pays over the plan.
 	// Month-to-month plans count their first 3 months.
@@ -683,11 +684,11 @@
 		if (b.subject === 'math') return 'Math tutoring' + (b.course ? ' (' + b.course + ')' : '');
 		return (C.SUBJECTS[b.subject] || {}).label || 'Tutoring';
 	};
-	/* ------------------------------------------------------------ the Advanced SAT Class (a group class)
+	/* ------------------------------------------------------------ the Group SAT Class (a group class)
 	   One place for its dates, price and rules: the page, the agreement and the back office all read these.
-	   Agreement text: keep in sync with the doc "Advanced SAT class: website copy and agreement". */
+	   Agreement text: keep in sync with the doc "Group SAT Class: website copy and agreement". */
 	C.CLASS = {
-		id: 'sat-class-2027-03', name: 'Advanced SAT Class', price: 299, seats: 20, min: 3,
+		id: 'sat-class-2027-03', name: 'Group SAT Class', price: 299, seats: 20, min: 3,
 		dates: ['2027-01-10', '2027-01-17', '2027-01-24', '2027-01-31', '2027-02-07', '2027-02-14', '2027-02-21', '2027-02-28'],
 		start: 720, dur: 60,                       // 12:00 to 1:00 PM Pacific
 		closes: '2027-01-08',                      // registration closes at the end of this day (Pacific)
@@ -696,7 +697,9 @@
 	};
 	C.classClosesMs = function () { return C.zonedToMs(C.addDays(C.CLASS.closes, 1), 0, C.TUTOR_TZ); };
 	C.classSessions = function () { return C.CLASS.dates.map(function (d) { return { ms: C.zonedToMs(d, C.CLASS.start, C.TUTOR_TZ), dur: C.CLASS.dur }; }); };
-	C.CLASS_CONSENT = 'I am the student\'s parent or legal guardian. I have read and agree to the Advanced SAT Class Agreement & Policies, including the one-time payment of $299.00, the no-refund policy, and the recording of classes that Student attends.';
+	C.SERVICE = { sat: '1-on-1 SAT Prep', act: '1-on-1 ACT Prep', psat: '1-on-1 PSAT Prep', math: '1-on-1 Math Tutoring', 'group-sat': 'Group SAT Class' };
+	C.serviceTag = function (k) { return k === 'group-sat' ? 'group_sat' : '1on1_' + k; };   // the same tag in Analytics, Google Ads and Stripe
+	C.CLASS_CONSENT = 'I am the student\'s parent or legal guardian. I have read and agree to the Group SAT Class Agreement & Policies, including the one-time payment of $299.00, the no-refund policy, and the recording of classes that Student attends.';
 	C.classAgreementHtml = function (d) {
 		// d: { parentName, parentEmail, parentPhone, studentName, grade, signedName, signedDate, shareResults ('yes' | 'no' | '') }
 		var e = C.esc, day = d.signedDate ? C.monthDay(d.signedDate) + ', ' + d.signedDate.slice(0, 4) : '';
@@ -711,8 +714,8 @@
 			['Format', 'Live online group class on Google Meet, up to ' + C.CLASS.seats + ' students'],
 			['Price', '$299.00 for all eight classes. All payments are final.']
 		];
-		var h = ['<h2>Advanced SAT Class Agreement &amp; Policies</h2>',
-			'<p>This agreement is between Lakshya Chauhan ("Tutor") and the parent or guardian named below ("Parent") for the enrollment of the student named below ("Student") in the Advanced SAT Class ("Class"). It starts when Parent signs and pays, and ends after the last class. It covers the Class only. Private tutoring needs a separate agreement.</p>',
+		var h = ['<h2>Group SAT Class Agreement &amp; Policies</h2>',
+			'<p>This agreement is between Lakshya Chauhan ("Tutor") and the parent or guardian named below ("Parent") for the enrollment of the student named below ("Student") in the Group SAT Class ("Class"). It starts when Parent signs and pays, and ends after the last class. It covers the Class only. Private tutoring needs a separate agreement.</p>',
 			'<h3>Class Details</h3><table class="ag-t"><tbody>' + rows.map(function (r) { return '<tr><th>' + e(r[0]) + '</th><td>' + e(r[1]) + '</td></tr>'; }).join('') + '</tbody></table>',
 			sec('The Class', [
 				['What\'s included.', 'The price covers the eight live classes, the class recordings, all written class materials, and the practice problems and answer keys described below. It does not include private tutoring, SAT registration, or College Board fees.'],

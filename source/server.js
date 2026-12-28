@@ -281,7 +281,7 @@ function busy_(fromMs, toMs, exceptId) {
 		if (!live || !r.planInput) return;
 		reservedSessions_(r, fromMs, toMs).forEach(function (x) { list.push(x); });
 	});
-	// the Advanced SAT Class: no private sessions during its times
+	// the Group SAT Class: no private sessions during its times
 	if (Core.CLASS.holdTimes) Core.classSessions().forEach(function (x) { if (x.ms < toMs && x.ms + x.dur * 60000 > fromMs) list.push([x.ms, x.ms + x.dur * 60000]); });
 	return list.sort(function (a, b) { return a[0] - b[0]; });
 }
@@ -340,18 +340,19 @@ function createCheckout_(id, c, plan, expiresMs) {
 	// later months are charged automatically after checkout (see createRecurring_).
 	var m = plan.monthly, up = c.payment === 'upfront', first = m.months[0];
 	var desc = Core.subjectLabel(c) + ' for ' + c.studentName + ': ' + Core.templateText(plan.template, plan.startDate, c.familyTz);
-	var name = up ? 'Tutoring: ' + Core.hoursText(plan.hours) + ', paid upfront'
-		: !m.recurring ? 'Tutoring: ' + Core.hoursText(plan.hours) + ' (' + Core.monthDay(plan.firstDate) + (plan.testDate ? ' to test day' : '') + ')'
-		: 'Tutoring, ' + Core.monthLabel(plan, first) + ': ' + Core.hoursText(first.hours);
+	var svc = Core.SERVICE[c.subject], meta = { booking_id: id, service: Core.serviceTag(c.subject) };
+	var name = up ? svc + ': ' + Core.hoursText(plan.hours) + ', paid upfront'
+		: !m.recurring ? svc + ': ' + Core.hoursText(plan.hours) + ' (' + Core.monthDay(plan.firstDate) + (plan.testDate ? ' to test day' : '') + ')'
+		: svc + ', ' + Core.monthLabel(plan, first) + ': ' + Core.hoursText(first.hours);
 	var p = {
 		mode: 'payment', customer_creation: 'always',
-		client_reference_id: id, customer_email: c.parentEmail, metadata: { booking_id: id, student: c.studentName },
-		success_url: CONFIG.SITE + CONFIG.ENROLL_PATH + '?session_id={CHECKOUT_SESSION_ID}',
-		cancel_url: CONFIG.SITE + CONFIG.ENROLL_PATH + '?canceled=' + id,
+		client_reference_id: id, customer_email: c.parentEmail, metadata: { booking_id: id, service: meta.service, student: c.studentName },
+		success_url: CONFIG.SITE + CONFIG.ENROLL_PATH + '?subject=' + c.subject + '&session_id={CHECKOUT_SESSION_ID}',
+		cancel_url: CONFIG.SITE + CONFIG.ENROLL_PATH + '?subject=' + c.subject + '&canceled=' + id,
 		expires_at: Math.floor(expiresMs / 1000),
 		line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: Math.round((up ? plan.upfront.total : m.dueNow) * 100), product_data: { name: name, description: desc } } }],
-		payment_intent_data: { description: desc, metadata: { booking_id: id } },
-		invoice_creation: { enabled: true, invoice_data: { description: desc, metadata: { booking_id: id } } }
+		payment_intent_data: { description: desc, metadata: meta },
+		invoice_creation: { enabled: true, invoice_data: { description: desc, metadata: meta } }
 	};
 	if (!up && m.recurring) {
 		p.payment_intent_data.setup_future_usage = 'off_session';
@@ -361,11 +362,11 @@ function createCheckout_(id, c, plan, expiresMs) {
 	}
 	return stripe_('post', 'checkout/sessions', p, 'checkout-' + id);
 }
-function productId_() {
-	// one "Tutoring" product per Stripe mode, created on first use
-	var key = 'PRODUCT_' + (/_test_/.test(stripeKey_()) ? 'TEST' : 'LIVE'), id = prop_(key);
+function productId_(subject) {
+	// one product per 1-on-1 service and Stripe mode, created on first use, so monthly charges are named for what they are
+	var key = 'PRODUCT_' + (/_test_/.test(stripeKey_()) ? 'TEST' : 'LIVE') + '_' + subject, id = prop_(key);
 	if (!id) {
-		id = stripe_('post', 'products', { name: 'Tutoring (monthly plan)' }).id;
+		id = stripe_('post', 'products', { name: Core.SERVICE[subject] + ' (monthly plan)', metadata: { service: Core.serviceTag(subject) } }).id;
 		PropertiesService.getScriptProperties().setProperty(key, id);
 	}
 	return id;
@@ -374,10 +375,10 @@ function createRecurring_(row, plan, session) {
 	// Months 2 onward, charged the day before each month starts with the card saved at checkout.
 	var m = plan.monthly, pi = stripe_('get', 'payment_intents/' + session.payment_intent), pm = pi.payment_method;
 	var desc = Core.subjectLabel(row) + ' for ' + row.studentName + ': ' + row.schedule + ' (' + Core.planName(plan.hoursPerWeek) + ')';
-	var item = function (amount) { return { price_data: { currency: 'usd', product: productId_(), unit_amount: Math.round(amount * 100), recurring: { interval: 'month' } } }; };
+	var item = function (amount) { return { price_data: { currency: 'usd', product: productId_(row.subject), unit_amount: Math.round(amount * 100), recurring: { interval: 'month' } } }; };
 	var startSec = Math.floor(Core.chargeMs(plan.startDate, 1) / 1000);
 	if (plan.kind === 'ongoing' || plan.kind === 'months') {
-		var p = { customer: session.customer, default_payment_method: pm, items: [item(m.fee)], description: desc, metadata: { booking_id: row.id },
+		var p = { customer: session.customer, default_payment_method: pm, items: [item(m.fee)], description: desc, metadata: { booking_id: row.id, service: Core.serviceTag(row.subject) },
 			billing_cycle_anchor: startSec, proration_behavior: 'none' };
 		if (plan.kind === 'months') p.cancel_at = Math.floor(m.endMs / 1000);
 		return stripe_('post', 'subscriptions', p, 'subscription-' + row.id).id;
@@ -388,7 +389,7 @@ function createRecurring_(row, plan, session) {
 	if (last && !last.full) phases.push({ items: [item(last.amount)], iterations: 1 });
 	var sched = stripe_('post', 'subscription_schedules', {
 		customer: session.customer, start_date: startSec, end_behavior: 'cancel', phases: phases,
-		default_settings: { default_payment_method: pm, description: desc }, metadata: { booking_id: row.id }
+		default_settings: { default_payment_method: pm, description: desc }, metadata: { booking_id: row.id, service: Core.serviceTag(row.subject) }
 	}, 'schedule-' + row.id);
 	return sched.id;
 }
@@ -752,9 +753,9 @@ function syncConsultations_() {
 	if (old) sh.getParent().deleteSheet(old);
 }
 
-/* -------------------------------------------------------------------- the Advanced SAT Class
-   A group class with its own sign-up on /sat-class/, kept apart from 1-on-1 enrollments: its own tab
-   ("Advanced SAT Class") in the enrollments sheet, one $299 payment, a seat limit and a closing date.
+/* -------------------------------------------------------------------- the Group SAT Class
+   A group class with its own sign-up on /enroll/, kept apart from 1-on-1 enrollments: its own tab
+   ("Group SAT Class") in the enrollments sheet, one $299 payment, a seat limit and a closing date.
    Dates, price, limits and agreement text are in Core.CLASS (core.js).
    - After payment: saves the signed agreement as a PDF, and emails the family and you.
    - After registration closes: emails you a summary (reconcile does this on its own).
@@ -762,7 +763,7 @@ function syncConsultations_() {
      with a Google Meet link and emails every family separately. Safe to run twice: nobody is emailed twice.
    - If fewer than Core.CLASS.min signed up: refund each payment in Stripe and email the families. Nothing is
      refunded automatically. Then set holdTimes to false in Core.CLASS so those Sunday times open up again. */
-var CLASS_TAB = 'Advanced SAT Class', CLASS_PATH = '/sat-class/';
+var CLASS_TAB = 'Group SAT Class';
 var CLASS_COLS = ['id', 'created', 'status', 'expiresAt', 'parentName', 'parentEmail', 'parentPhone', 'studentName', 'studentEmail', 'grade', 'score',
 	'shareResults', 'signedName', 'signedAt', 'agreementHash', 'signedHtml', 'stripeSession', 'customer', 'paidAt', 'agreementFile', 'infoSent', 'notes', 'attribution'];
 function classSheet_() {
@@ -824,13 +825,13 @@ function apiClassCheckout_(b) {
 		var id = 'K' + Utilities.getUuid().replace(/-/g, '').slice(0, 18), expires = now + CONFIG.HOLD_MINUTES * 60000;
 		var desc = 'Eight live online classes for ' + c.studentName + ': Sundays, 12:00 to 1:00 PM Pacific, January 10 to February 28, 2027';
 		var session = stripe_('post', 'checkout/sessions', {
-			mode: 'payment', customer_creation: 'always', client_reference_id: id, customer_email: c.parentEmail, metadata: { class_signup: id, student: c.studentName },
-			success_url: CONFIG.SITE + CLASS_PATH + '?session_id={CHECKOUT_SESSION_ID}', cancel_url: CONFIG.SITE + CLASS_PATH + '?canceled=' + id,
+			mode: 'payment', customer_creation: 'always', client_reference_id: id, customer_email: c.parentEmail, metadata: { class_signup: id, service: 'group_sat', student: c.studentName },
+			success_url: CONFIG.SITE + CONFIG.ENROLL_PATH + '?subject=group-sat&session_id={CHECKOUT_SESSION_ID}', cancel_url: CONFIG.SITE + CONFIG.ENROLL_PATH + '?subject=group-sat&canceled=' + id,
 			expires_at: Math.floor(expires / 1000),
 			line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: Core.CLASS.price * 100, product_data: { name: Core.CLASS.name, description: desc } } }],
-			payment_intent_data: { description: Core.CLASS.name + ': ' + c.studentName, metadata: { class_signup: id } },
+			payment_intent_data: { description: Core.CLASS.name + ': ' + c.studentName, metadata: { class_signup: id, service: 'group_sat' } },
 			custom_text: { submit: { message: 'One payment of $299. All payments are final, unless fewer than ' + Core.CLASS.min + ' students register and the class does not run.' } },
-			invoice_creation: { enabled: true, invoice_data: { description: desc, metadata: { class_signup: id } } }
+			invoice_creation: { enabled: true, invoice_data: { description: desc, metadata: { class_signup: id, service: 'group_sat' } } }
 		}, 'class-' + id);
 		var row = { id: id, created: new Date(now).toISOString(), status: 'HOLD', expiresAt: expires, parentName: c.parentName, parentEmail: c.parentEmail, parentPhone: c.parentPhone,
 			studentName: c.studentName, studentEmail: c.studentEmail, grade: c.grade, score: c.score, shareResults: c.shareResults, signedName: c.signedName, signedAt: new Date(now).toISOString(),
@@ -871,11 +872,11 @@ function apiClassRelease_(b) {
 function finalizeClass_(row, session) {
 	var problems = [], pdf = null;
 	updateClassRow_(row.id, { status: 'PAID', customer: session.customer || '', paidAt: new Date().toISOString() });
-	try { pdf = agreementPdf_(row, 'Advanced SAT Class Agreement'); updateClassRow_(row.id, { agreementFile: pdf.getUrl() }); }
+	try { pdf = agreementPdf_(row, 'Group SAT Class Agreement'); updateClassRow_(row.id, { agreementFile: pdf.getUrl() }); }
 	catch (e) { problems.push('Could not save the agreement PDF: ' + e.message); }
 	try {
-		var opts = { to: row.parentEmail, subject: 'You\'re in: ' + row.studentName + '\'s seat in the Advanced SAT Class', name: 'Lakshya Chauhan Tutoring', replyTo: CONFIG.NOTIFY,
-			htmlBody: classEmail_(row, '<p>Thank you for signing up ' + Core.esc(row.studentName) + ' for the Advanced SAT Class. The seat is reserved and your payment of $299 went through.</p>'
+		var opts = { to: row.parentEmail, subject: 'You\'re in: ' + row.studentName + '\'s seat in the Group SAT Class', name: 'Lakshya Chauhan Tutoring', replyTo: CONFIG.NOTIFY,
+			htmlBody: classEmail_(row, '<p>Thank you for signing up ' + Core.esc(row.studentName) + ' for the Group SAT Class. The seat is reserved and your payment of $299 went through.</p>'
 				+ '<p><b>When:</b> Sundays, 12:00 to 1:00 PM Pacific (3:00 to 4:00 PM Eastern)<br><b>Dates:</b> January 10 to February 28, 2027</p>'
 				+ '<p><b>What happens next</b></p><ul><li>I\'ll email the Google Meet link by the end of Saturday, January 9.</li>'
 				+ '<li>If you haven\'t yet, register for the March 6 SAT on the College Board\'s website. Regular registration closes February 19, but nearby test centers can fill up sooner.</li>'
@@ -941,8 +942,8 @@ function sendClassInfo() {
 	var sent = 0;
 	paid.forEach(function (r) {
 		if (r.infoSent) return;
-		var opts = { to: r.parentEmail, subject: 'Meeting link for the Advanced SAT Class', name: 'Lakshya Chauhan Tutoring', replyTo: CONFIG.NOTIFY,
-			htmlBody: classEmail_(r, '<p>The Advanced SAT Class is on, and I\'m looking forward to working with ' + Core.esc(r.studentName) + '. Here\'s how to join.</p>'
+		var opts = { to: r.parentEmail, subject: 'Meeting link for the Group SAT Class', name: 'Lakshya Chauhan Tutoring', replyTo: CONFIG.NOTIFY,
+			htmlBody: classEmail_(r, '<p>The Group SAT Class is on, and I\'m looking forward to working with ' + Core.esc(r.studentName) + '. Here\'s how to join.</p>'
 				+ '<p><b>Google Meet:</b> <a href="' + Core.esc(link) + '">' + Core.esc(link) + '</a> (the same link every week)<br><b>When:</b> Sundays, 12:00 to 1:00 PM Pacific (3:00 to 4:00 PM Eastern)<br><b>First class:</b> January 10. <b>Last class:</b> February 28.</p>'
 				+ '<ul><li>Join from a computer if you can, a few minutes early.</li><li>Classes are recorded. Students can use just a first name and keep their camera and microphone off.</li><li>Please don\'t share the link outside your family.</li></ul>') };
 		if (r.studentEmail) opts.cc = r.studentEmail;

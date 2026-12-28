@@ -110,6 +110,7 @@
 				return;
 			}
 			var b = r.signup, first = e((b.studentName || '').split(' ')[0]);
+			document.querySelectorAll('#signup > .cl-h2, #signup > .cl-open').forEach(function (x) { x.hidden = true; });
 			view('You\'re in!', '<p class="en-sub">' + first + '\'s seat in the Advanced SAT Class is saved.</p>'
 				+ '<div class="en-due"><strong>Sundays, 12:00 to 1:00 PM Pacific</strong><br>January 10 to February 28, on Google Meet</div><h3 class="en-h3">What happens next</h3><div class="list"><ul>'
 				+ '<li><span>A confirmation and your signed agreement are on their way to <strong>' + e(b.parentEmail) + '</strong>.</span></li>'

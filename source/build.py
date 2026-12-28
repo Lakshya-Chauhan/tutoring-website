@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerates every page in ../docs from the content below. Run: python3 build.py
 Edit site.css / site.js here, then run this to copy them into docs/assets."""
-import json, os, shutil
+import hashlib, json, os, shutil
 
 BASE = "https://lakshyachauhantutoring.com"
 EMAIL = "lakshya@lakshyachauhantutoring.com"
@@ -11,6 +11,11 @@ TODAY = "2026-12-28"
 # The enrollment back office (Google Apps Script web app URL). Set in enroll_api.txt or the ENROLL_API env var.
 ENROLL_LIVE = os.environ.get("ENROLL_LIVE", "1") != "0"
 ENROLL_API = os.environ.get("ENROLL_API") or (open(os.path.join(os.path.dirname(__file__), "enroll_api.txt")).read().strip() if os.path.exists(os.path.join(os.path.dirname(__file__), "enroll_api.txt")) else "")
+
+def ver(name):
+    """Short fingerprint added to css/js addresses, so visitors never mix old and new files after an update."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:10]
 
 ENVELOPE = ('<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M37.5,12.6l-17.5,11.9L2.5,12.6c-.2-.1-.3-.2-.5-.2v-2.7c0-.8.6-1.4,1.4-1.4h33.1c.8,0,1.4.6,1.4,1.4v2.7c-.2,0-.4,0-.5.2ZM19.5,26.3c.2.1.3.2.5.2s.4,0,.5-.2l17.5-11.9v16.9c0,.8-.6,1.4-1.4,1.4H3.4c-.8,0-1.4-.6-1.4-1.4V14.4l17.5,11.9Z"/></svg>')
 
@@ -74,7 +79,7 @@ def head(p, depth):
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;0,700;0,900;1,900&amp;display=swap">
-<link rel="stylesheet" href="{r}assets/site.css">
+<link rel="stylesheet" href="{r}assets/site.css?v={ver("site.css")}">
 <script>
 /* Google Analytics + Google Ads. Only runs on the live domain, so previews and local copies send nothing.
    Your own devices: open any page once with ?internal=1 and that browser is marked as yours (?internal=0 undoes it).
@@ -222,10 +227,10 @@ def page_html(p):
     if not p.get("simple"):
         parts.append('<script src="https://assets.calendly.com/assets/external/widget.js" async></script>')
     if not p.get("simple"):
-        parts.append(f'<script src="{r}assets/core.js" defer></script>')
-    parts.append(f'<script src="{r}assets/site.js" defer></script>')
+        parts.append(f'<script src="{r}assets/core.js?v={ver("core.js")}" defer></script>')
+    parts.append(f'<script src="{r}assets/site.js?v={ver("site.js")}" defer></script>')
     for js in p.get("scripts", []):
-        parts.append(f'<script src="{r}assets/{js}" defer></script>')
+        parts.append(f'<script src="{r}assets/{js}?v={ver(js)}" defer></script>')
     parts.append("</body>\n</html>\n")
     return "\n".join(parts)
 
